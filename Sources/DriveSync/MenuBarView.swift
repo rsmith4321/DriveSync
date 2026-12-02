@@ -18,7 +18,7 @@ struct MenuBarView: View {
                             Text(report.headline).fontWeight(.semibold)
                             Text("\(report.profileName) · \(report.startedAt.formatted(date: .abbreviated, time: .shortened))")
                                 .font(.caption).foregroundStyle(.secondary)
-                            Text("\(Format.count(report.uploadedFiles)) files uploaded (\(Format.bytes(report.uploadedBytes)))")
+                            Text("Uploaded \(uploadedFileSummary(report.uploadedFiles, bytes: report.uploadedBytes))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }

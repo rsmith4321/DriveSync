@@ -188,7 +188,7 @@ struct GoogleLimitExplanation {
         case .uploadLimit:
             title = "Google Drive reported an upload limit"
             summary = "Google Workspace allows 750 GB of uploads and copies per user per day across My Drive and shared drives."
-            detail = "Uploads and copies from other apps and devices using this account count toward the same limit. Google doesn’t share your exact usage or reset time with DriveSync. The next check shows when DriveSync will try again."
+            detail = "Uploads and copies from Google Drive for desktop, other apps, and other devices using this account count toward the same limit. Google doesn’t share your exact usage or reset time with DriveSync. The next check shows when DriveSync will try again."
         case .requestRate:
             title = "Google Drive throttled requests"
             summary = "Google temporarily limited how often DriveSync could make requests."
@@ -201,6 +201,47 @@ struct GoogleLimitExplanation {
     }
 }
 
+struct FolderPairRunStatus {
+    let state: RunState
+    let label: String
+
+    init(pair: PairReport, in report: RunReport) {
+        guard report.state == .quota, pair.state == .pending || pair.state == .quota else {
+            state = pair.state
+            label = pair.state.label
+            return
+        }
+
+        // Older queued reports saved all unfinished pairs as pending. The
+        // interrupted pair kept the engine's limit event or its progress.
+        let interrupted = report.pairs.first(where: { $0.state == .quota })
+            ?? report.googleDriveLimit.flatMap { limit in
+                report.pairs.first {
+                    $0.state == .pending && $0.progress?.googleDriveLimit?.lastSeenAt == limit.lastSeenAt
+                }
+            }
+            ?? report.pairs.last(where: {
+                $0.state == .pending && ($0.progress != nil || $0.message != nil)
+            })
+        if interrupted?.id == pair.id {
+            state = .quota
+            label = "Waiting for Google Drive"
+        } else {
+            state = .pending
+            label = report.resumeAt == nil ? "Not started" : "Queued"
+        }
+    }
+}
+
+func uploadedFileCount(_ count: Int64) -> String {
+    "\(Format.count(count)) \(count == 1 ? "file" : "files")"
+}
+
+func uploadedFileSummary(_ count: Int64, bytes: Int64) -> String {
+    let files = uploadedFileCount(count)
+    return bytes > 0 ? "\(files) · \(Format.bytes(bytes))" : files
+}
+
 struct PairStatusList: View {
     let report: RunReport
 
@@ -208,16 +249,17 @@ struct PairStatusList: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Folder pairs").font(.headline)
             ForEach(report.pairs) { pair in
+                let status = FolderPairRunStatus(pair: pair, in: report)
                 HStack {
-                    Image(systemName: symbol(pair.state)).foregroundStyle(color(pair.state))
+                    Image(systemName: symbol(status.state)).foregroundStyle(color(status.state))
                     VStack(alignment: .leading) {
                         Text(pair.name)
                         Text(pair.destination).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(pair.state.label).foregroundStyle(.secondary)
+                    Text(status.label).foregroundStyle(.secondary)
                     if pair.uploadedFiles > 0 {
-                        Text("\(Format.count(pair.uploadedFiles)) files · \(Format.bytes(pair.uploadedBytes))")
+                        Text(uploadedFileSummary(pair.uploadedFiles, bytes: pair.uploadedBytes))
                             .foregroundStyle(.secondary).monospacedDigit()
                     }
                 }

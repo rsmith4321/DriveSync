@@ -4,7 +4,7 @@
 
 - Select a whole source folder and uncheck individual folders at any depth. Newly added folders and files are included automatically outside excluded branches.
 - Compare, Update, and Mirror respect the same folder exclusions. Existing pairs keep their selected-subfolder settings, and the command line supports repeatable `--exclude-folder` arguments.
-- Activity and the setup guide explain Google’s daily upload allowance, request throttling, and what the next retry time means.
+- Activity and the setup guide explain how Drive for desktop and DriveSync share Google’s daily upload allowance, how request throttling works, and when DriveSync will retry. Folder rows identify which upload is waiting and which folders are queued.
 
 ## 0.2.0
 

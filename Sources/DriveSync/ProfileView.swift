@@ -148,7 +148,8 @@ struct ProfileView: View {
     // MARK: Pairs
 
     private var pairsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let live = model.liveReport(for: profile.id)
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Folder Pairs").font(.headline)
                 Spacer()
@@ -165,7 +166,8 @@ struct ProfileView: View {
             List(selection: $selectedPair) {
                 ForEach(profile.pairs) { pair in
                     PairRow(pair: pair,
-                            report: model.liveReport(for: profile.id)?.pairs.first { $0.id == pair.id },
+                            report: live?.pairs.first { $0.id == pair.id },
+                            run: live,
                             compare: model.compares[pair.id],
                             onMode: { requestMode($0, for: pair) })
                         .tag(pair.id)
@@ -289,6 +291,7 @@ struct IconTile: View {
 struct PairRow: View {
     let pair: FolderPair
     let report: PairReport?
+    let run: RunReport?
     let compare: CompareState?
     let onMode: (SyncMode) -> Void
 
@@ -330,7 +333,10 @@ struct PairRow: View {
 
     @ViewBuilder
     private var status: some View {
-        if let report, report.state.isActive {
+        if let report, let run, run.state == .quota {
+            let status = FolderPairRunStatus(pair: report, in: run)
+            Text(status.label).foregroundStyle(color(status.state))
+        } else if let report, report.state.isActive {
             if let p = report.progress, p.totalBytes > 0 {
                 ProgressView(value: p.fraction ?? 0).frame(width: 100)
             } else {

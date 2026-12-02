@@ -51,7 +51,7 @@ struct ReportDetail: View {
             }
 
             HStack(spacing: 24) {
-                figure("Uploaded", "\(Format.count(report.uploadedFiles)) files")
+                figure("Uploaded", uploadedFileCount(report.uploadedFiles))
                 figure("Size", Format.bytes(report.uploadedBytes))
                 if let left = report.remainingBytes {
                     figure("Left to upload", left == 0 ? "Nothing" : "\(Format.count(report.remainingFiles ?? 0)) files · \(Format.bytes(left))")
@@ -67,9 +67,10 @@ struct ReportDetail: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(report.pairs) { pair in
+                    let status = FolderPairRunStatus(pair: pair, in: report)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Image(systemName: symbol(pair.state)).foregroundStyle(color(pair.state))
+                            Image(systemName: symbol(status.state)).foregroundStyle(color(status.state))
                             Text(pair.name).fontWeight(.medium)
                             if let mode = pair.mode {
                                 Text(mode.label)
@@ -80,7 +81,8 @@ struct ReportDetail: View {
                             }
                             Text(pair.destination).font(.caption).foregroundStyle(.secondary)
                             Spacer()
-                            Text("\(Format.count(pair.uploadedFiles)) files · \(Format.bytes(pair.uploadedBytes))")
+                            if report.state == .quota { Text(status.label).foregroundStyle(.secondary) }
+                            Text(uploadedFileSummary(pair.uploadedFiles, bytes: pair.uploadedBytes))
                                 .monospacedDigit().foregroundStyle(.secondary)
                         }
                         if pair.removedFiles > 0 {
