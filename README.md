@@ -6,7 +6,7 @@ with the app closed. Uploads use [rclone](https://rclone.org), which ships insid
 
 ## Install
 
-Download **DriveSync-0.3.3-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
+Download **DriveSync-0.3.4-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
 **DriveSync.app** to Applications, and open it. Both DriveSync and its sync engine run natively
 on Apple silicon without Rosetta.
 [DriveSync website](https://drivesyncapp.com/) · [Download DriveSync](https://github.com/rsmith4321/DriveSync/releases/latest)
@@ -15,7 +15,7 @@ on Apple silicon without Rosetta.
 
 Open **Backups**, then select a backup. **Compare** opens in the same window. Use **Back to** the backup to return to its settings and **Back to Backups** to see every backup. DriveSync compares every selected folder before uploading. The dashboard shows **Found so far** during comparison and **Left to upload** when the full selection has been checked. The remaining size decreases as files finish uploading. It stays visible while the run waits for Google Drive, and Reports keeps the figures afterward.
 
-- **Folder Activity** shows top-level folders on the Mac next to their Drive destinations. **Refresh Sizes** measures both sides on demand, using the backup’s exclusions. The app remembers the date and folder totals. Current transfers and the five most recent confirmed uploads appear above the folder rows. Use Compare for individual file changes.
+- **Folder Activity** shows top-level folders on the Mac next to their Drive destinations. **Selected on Mac** automatically measures and remembers the local selection even while Drive is paused. **Refresh Mac Size** updates it offline. **Refresh Sizes** measures both sides on demand, using the backup’s exclusions. The app remembers the date and folder totals. Current transfers and the five most recent confirmed uploads appear above the folder rows. Use Compare for individual file changes.
 - **Folders to Back Up** lets you choose a source once. Select **Whole Folder**, expand any branch, and uncheck the folders to skip. New folders are included automatically unless they fall under an exclusion. Existing pairs using **Only Selected Subfolders** keep their saved selection.
 - **Exclusion Presets** in the folder-pair editor can skip development caches, Lightroom previews and Camera Raw cache, or temporary files. Each checkbox is optional. The Lightroom option includes Smart Previews, which can be rebuilt when the originals are available. Compare, Update, Mirror and Refresh Sizes all use the selection. Excluded files already on Drive stay in place.
 - **Compare** previews changes in a folder tree. Search the displayed paths or filter by status. Update identifies newer Drive copies separately. Unchanged files are counted per folder. Select checksum comparison in the pair settings when you need to detect changes with the same size and modification time.

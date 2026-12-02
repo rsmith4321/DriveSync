@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+
+- Folder Activity shows the combined size of the selected Mac files, including matching files already backed up. The first measurement runs locally, even when the backup is paused. Refresh Mac Size updates it without contacting Drive.
+
 ## 0.3.3
 
 - Backups compare all selected folders before uploading. The dashboard shows **Found so far** during comparison and **Left to upload** after the comparison finishes. Retries compare the unfinished pairs again.

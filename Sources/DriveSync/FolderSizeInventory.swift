@@ -10,11 +10,13 @@ struct FolderSizes: Codable, Equatable, Sendable {
 struct FolderSizeInventory: Codable, Equatable, Sendable {
     var rows: [UUID: [String: FolderSizes]] = [:]
     var refreshedAt: Date?
+    var localMeasuredAt: Date?
+    var selectedLocalBytes: Int64?
     var error: String?
     var isRefreshing = false
     var progressMessage: String?
 
-    private enum CodingKeys: String, CodingKey { case rows, refreshedAt, error }
+    private enum CodingKeys: String, CodingKey { case rows, refreshedAt, localMeasuredAt, selectedLocalBytes, error }
 }
 
 @MainActor @Observable
@@ -106,7 +108,12 @@ final class FolderSizeStore {
         inventories[id]?.progressMessage = nil
     }
 
-    func refresh(_ profile: Profile) {
+    func measureIfNeeded(_ profile: Profile) {
+        guard inventories[profile.id]?.selectedLocalBytes == nil, inventories[profile.id]?.error == nil else { return }
+        refresh(profile, localOnly: true)
+    }
+
+    func refresh(_ profile: Profile, localOnly: Bool = false) {
         let id = profile.id
         guard tasks[id] == nil, !profile.pairs.isEmpty, let scope = scopes[id], scope.pairs == profile.pairs else { return }
         let request = UUID()
@@ -117,34 +124,51 @@ final class FolderSizeStore {
         inventories[id] = initial
 
         tasks[id] = Task.detached(priority: .utility) { [weak self] in
-            var result = FolderSizeInventory()
             var failures: [String] = []
-            var measured = false
-            for pair in profile.pairs {
-                for onDrive in [false, true] {
+            for onDrive in (localOnly ? [false] : [false, true]) {
+                var measurements: [UUID: [String: Int64]] = [:]
+                let side = onDrive ? "Google Drive" : "Mac"
+                for pair in profile.pairs {
                     guard !Task.isCancelled else { return }
-                    let side = onDrive ? "Google Drive" : "Mac"
                     await self?.progress("Measuring \(pair.displayName) on \(side)…", id: id, request: request)
                     do {
-                        let sizes = try FolderInventory.scan(pair, onDrive: onDrive, cancelled: { Task.isCancelled })
-                        var rows = result.rows[pair.id] ?? [:]
-                        for (folder, bytes) in sizes {
-                            if onDrive { rows[folder, default: FolderSizes()].driveBytes = bytes }
-                            else { rows[folder, default: FolderSizes()].localBytes = bytes }
-                        }
-                        result.rows[pair.id] = rows
-                        measured = true
+                        measurements[pair.id] = try FolderInventory.scan(pair, onDrive: onDrive, cancelled: { Task.isCancelled })
                     } catch {
                         guard !Task.isCancelled else { return }
                         failures.append("\(pair.displayName) (\(side)): \(error.localizedDescription)")
                     }
                 }
+                // Date each side independently. A partial scan cannot replace a complete measurement.
+                if measurements.count == profile.pairs.count {
+                    await self?.publish(measurements, onDrive: onDrive, id: id, request: request)
+                }
             }
-            guard !Task.isCancelled else { return }
-            result.refreshedAt = measured ? Date() : nil
-            result.error = failures.isEmpty ? nil : failures.joined(separator: "\n")
-            await self?.finish(result, id: id, request: request)
+            await self?.finish(errors: failures, id: id, request: request)
         }
+    }
+
+    private func publish(_ measurements: [UUID: [String: Int64]], onDrive: Bool, id: UUID, request: UUID) {
+        guard requests[id] == request, var result = inventories[id] else { return }
+        var total: Int64 = 0
+        for (pair, sizes) in measurements {
+            let previous = result.rows[pair] ?? [:]
+            var rows: [String: FolderSizes] = [:]
+            for folder in Set(previous.keys).union(sizes.keys) {
+                var entry = previous[folder] ?? FolderSizes()
+                if onDrive { entry.driveBytes = sizes[folder] }
+                else { entry.localBytes = sizes[folder] }
+                if entry.localBytes != nil || entry.driveBytes != nil { rows[folder] = entry }
+            }
+            result.rows[pair] = rows
+            if !onDrive { total += sizes.values.reduce(0, +) }
+        }
+        if onDrive { result.refreshedAt = Date() }
+        else {
+            result.localMeasuredAt = Date()
+            result.selectedLocalBytes = total
+        }
+        inventories[id] = result
+        persist(result, id: id)
     }
 
     private func progress(_ message: String, id: UUID, request: UUID) {
@@ -152,18 +176,19 @@ final class FolderSizeStore {
         inventories[id]?.progressMessage = message
     }
 
-    private func finish(_ result: FolderSizeInventory, id: UUID, request: UUID) {
-        guard requests[id] == request, let scope = scopes[id] else { return }
+    private func finish(errors: [String], id: UUID, request: UUID) {
+        guard requests[id] == request, var result = inventories[id] else { return }
         requests[id] = nil
         tasks[id] = nil
-        if result.refreshedAt == nil, var previous = inventories[id], previous.refreshedAt != nil {
-            previous.isRefreshing = false
-            previous.progressMessage = nil
-            previous.error = result.error
-            inventories[id] = previous
-            return
-        }
+        result.isRefreshing = false
+        result.progressMessage = nil
+        result.error = errors.isEmpty ? nil : errors.joined(separator: "\n")
         inventories[id] = result
+        persist(result, id: id)
+    }
+
+    private func persist(_ result: FolderSizeInventory, id: UUID) {
+        guard let scope = scopes[id] else { return }
         if let url = try? cacheURL(id), let data = try? JSONEncoder().encode(SavedInventory(scope: scope, inventory: result)) {
             try? data.write(to: url, options: .atomic)
         }

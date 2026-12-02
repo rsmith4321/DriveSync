@@ -129,7 +129,8 @@ final class AppModel {
         folderSizeStore.inventories[profileID]
     }
 
-    func refreshFolderSizes(for profile: Profile) { folderSizeStore.refresh(profile) }
+    func measureLocalSizeIfNeeded(for profile: Profile) { folderSizeStore.measureIfNeeded(profile) }
+    func refreshFolderSizes(for profile: Profile, localOnly: Bool = false) { folderSizeStore.refresh(profile, localOnly: localOnly) }
     func cancelFolderSizes(for profileID: UUID) { folderSizeStore.cancel(profileID) }
 
     func lastFinishedReport(for profileID: UUID) -> RunReport? {

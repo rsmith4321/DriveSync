@@ -5,6 +5,37 @@ import Testing
 
 extension EngineTests {
     @MainActor
+    @Test func localSelectionIsMeasuredOfflineAndSurvivesAnUnavailableDrive() async throws {
+        var (profile, pair) = try makePair(["2024"])
+        pair.remote = "disconnected"
+        profile.pairs = [pair]
+        try write("photo", "2024/shoot/photo.dng", in: source)
+        try write("untouched", "2025/other.dng", in: source)
+        let store = FolderSizeStore()
+        store.configure([profile], connections: [])
+        func finish() async throws {
+            let limit = ContinuousClock.now.advanced(by: .seconds(15))
+            while store.inventories[profile.id]?.isRefreshing == true, ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(store.inventories[profile.id]?.isRefreshing == false)
+        }
+        store.measureIfNeeded(profile)
+        try await finish()
+        #expect(store.inventories[profile.id]?.selectedLocalBytes == 5)
+        #expect(store.inventories[profile.id]?.error == nil)
+        #expect(store.inventories[profile.id]?.refreshedAt == nil)
+        try write("larger photo", "2024/shoot/photo.dng", in: source)
+        store.refresh(profile)
+        try await finish()
+        #expect(store.inventories[profile.id]?.error != nil)
+        #expect(store.inventories[profile.id]?.selectedLocalBytes == 12)
+        let reopened = FolderSizeStore()
+        reopened.configure([profile], connections: [])
+        #expect(reopened.inventories[profile.id]?.selectedLocalBytes == 12)
+    }
+
+    @MainActor
     @Test func sizeRefreshIsOnDemandAndCacheBelongsToTheSavedScope() async throws {
         let (profile, pair) = try makePair(["2024"])
         try write("local", "2024/shoot/photo.dng", in: source)

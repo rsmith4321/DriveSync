@@ -17,6 +17,16 @@ struct FolderActivityDashboard: View {
                 Spacer()
                 sizeActions
             }
+            VStack(alignment: .leading, spacing: 3) {
+                Label("Selected on Mac", systemImage: "internaldrive").font(.subheadline)
+                Text(inventory?.selectedLocalBytes.map(byteLabel) ?? (inventory?.isRefreshing == true ? "Measuring…" : "Size unavailable"))
+                    .font(.title3.weight(.semibold)).monospacedDigit()
+                if let date = inventory?.localMeasuredAt {
+                    Text("Measured \(date.formatted(date: .abbreviated, time: .shortened)) · Includes matching files already on Drive")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
             recentTransfers(live: live, finished: finished)
             Divider()
             sizeStatus
@@ -24,7 +34,10 @@ struct FolderActivityDashboard: View {
         }
         .padding(16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
-        .task(id: profile.pairs) { model.loadFolderNames(for: profile) }
+        .task(id: profile.pairs) {
+            model.loadFolderNames(for: profile)
+            model.measureLocalSizeIfNeeded(for: profile)
+        }
     }
 
     private func folderColumns(live: RunReport?, report: RunReport?) -> some View {
@@ -183,6 +196,7 @@ struct FolderActivityDashboard: View {
         if inventory?.isRefreshing == true {
             Button("Cancel Size Refresh") { model.cancelFolderSizes(for: profile.id) }
         } else {
+            Button("Refresh Mac Size") { model.refreshFolderSizes(for: profile, localOnly: true) }
             Button("Refresh Sizes") { model.refreshFolderSizes(for: profile) }
                 .help("Measure the folders on your Mac and Google Drive. Large backups can take time to scan.")
         }
@@ -198,7 +212,7 @@ struct FolderActivityDashboard: View {
                 .accessibilityElement(children: .combine)
             }
             if let updated = inventory?.refreshedAt {
-                Text("Sizes refreshed \(updated.formatted(date: .abbreviated, time: .shortened))")
+                Text("Drive sizes refreshed \(updated.formatted(date: .abbreviated, time: .shortened))")
             } else if inventory?.isRefreshing != true {
                 Text("Refresh Sizes measures current folder contents. Sizes are separate from the amount left to upload.")
             }
