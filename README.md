@@ -4,6 +4,15 @@ A Mac app that backs up folders to Google Drive, in the style of FreeFileSync: p
 your Mac and a folder in Drive, compare them, then upload what's new and changed. Nightly runs work
 with the app closed. Uploads use [rclone](https://rclone.org), which ships inside the app.
 
+## Install
+
+Download **DriveSync-0.2.0-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
+**DriveSync.app** to Applications, and open it. Both DriveSync and its sync engine run natively
+on Apple silicon without Rosetta.
+[Download DriveSync](https://github.com/rsmith4321/DriveSync/releases/latest)
+
+## Back up
+
 - **Compare** previews changes in a folder tree. Search the displayed paths or filter by status. Update identifies newer Drive copies separately. Unchanged files are counted per folder. Select checksum comparison in the pair settings when you need to detect changes with the same size and modification time.
 - **Update or Mirror**, switched per folder pair (like FreeFileSync's sync variants):
   - **Update** uploads missing files and local changes, preserves newer Drive copies, and leaves destination-only files in place.
@@ -74,16 +83,17 @@ client JSON and any existing rclone config remain on disk where you saved them.
 
 ## Build
 
-Requires macOS 14+ and Xcode 16 or later.
+DriveSync targets macOS 14 and later on Apple silicon. Building requires an Apple silicon Mac and Xcode 16 or later.
 
 ```bash
-scripts/prepare-engine.sh   # downloads and checksums rclone v1.76.0 into Vendor/
+scripts/prepare-engine.sh   # prepares the pinned rclone v1.76.0 engine in Vendor/
 swift build && swift test   # engine tests run real rclone against local folders
-scripts/build-app.sh        # build/DriveSync.app, universal, signed
+scripts/build-app.sh        # build/DriveSync.app, Apple silicon, signed
 ```
 
 `build-app.sh` signs with your first "Developer ID Application" identity (or ad hoc), and notarizes
-when `NOTARY_PROFILE` names a `notarytool` keychain profile.
+when `NOTARY_PROFILE` names a `notarytool` keychain profile. The build checks that both executables
+contain only arm64 code and target the advertised minimum macOS version before signing.
 
 ## Layout
 

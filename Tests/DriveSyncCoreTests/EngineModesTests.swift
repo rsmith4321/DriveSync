@@ -12,6 +12,43 @@ extension EngineTests {
         )
     }
 
+    @Test func mirrorArchivesFilesWithoutPruningTheirDriveFolders() throws {
+        let (profile, pair) = try makePair()
+        let gone = "obsolete/nested/gone.jpg"
+        let excludedSibling = "excluded/.DS_Store"
+        let lateSibling = "late/unreviewed.jpg"
+        let reappeared = "returned/photo.jpg"
+        let reviewed = [gone, "excluded/gone.jpg", "late/gone.jpg", reappeared]
+        for path in reviewed {
+            try write("previous Drive contents", path, in: destinationFolder)
+        }
+        try write("excluded sibling", excludedSibling, in: destinationFolder)
+        try write("new upload", "new.jpg", in: source)
+        let preview = try Engine.compare(pair, profile: profile, mode: .mirror)
+        #expect(preview.removals == reviewed.sorted())
+
+        let manager = FileManager.default
+        var interveningWrites: Result<Void, any Error>?
+        let outcome = try Engine.run(pair, profile: profile, mode: .mirror, approvedDigest: preview.removalDigest,
+                                     deadline: nil, control: { .run }) { _ in
+            if interveningWrites == nil && manager.fileExists(atPath: destinationFolder.appendingPathComponent("new.jpg").path) {
+                interveningWrites = Result {
+                    try write("unreviewed sibling", lateSibling, in: destinationFolder)
+                    try write("photo returned to Mac before removal", reappeared, in: source)
+                }
+            }
+        }
+        try #require(interveningWrites).get()
+        #expect(outcome.state == .complete)
+        #expect(outcome.removedFiles == 3)
+        #expect(manager.fileExists(atPath: destinationFolder.appendingPathComponent("obsolete/nested").path))
+        #expect(!manager.fileExists(atPath: destinationFolder.appendingPathComponent(gone).path))
+        #expect(try contentsOfVersions(gone) == ["previous Drive contents"])
+        #expect(try String(contentsOf: destinationFolder.appendingPathComponent(excludedSibling), encoding: .utf8) == "excluded sibling")
+        #expect(try String(contentsOf: destinationFolder.appendingPathComponent(lateSibling), encoding: .utf8) == "unreviewed sibling")
+        #expect(try String(contentsOf: destinationFolder.appendingPathComponent(reappeared), encoding: .utf8) == "photo returned to Mac before removal")
+    }
+
     @Test func updatePreservesNewerDriveCopiesAndCompareShowsWhy() throws {
         let (profile, pair) = try makePair()
         for (path, remoteContents) in [("same-size.jpg", "new"), ("different-size.jpg", "newer file")] {

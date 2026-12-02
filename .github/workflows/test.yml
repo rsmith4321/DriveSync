@@ -7,9 +7,20 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .build/drivesync-engines
+          key: rclone-arm64-${{ hashFiles('scripts/prepare-engine.sh') }}
       - name: Prepare the pinned rclone engine
         run: bash scripts/prepare-engine.sh
       - name: Build and test
         run: |
           swift build
           swift test
+      - name: Verify the native app and sync engine
+        env:
+          SIGN_IDENTITY: '-'
+        run: |
+          bash scripts/build-app.sh
+          build/DriveSync.app/Contents/MacOS/DriveSync --help
+          build/DriveSync.app/Contents/MacOS/rclone version

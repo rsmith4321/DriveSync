@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build build/DriveSync.app (universal), with the pinned rclone inside, and sign it.
+# Build and sign DriveSync.app with the pinned rclone engine.
 #   SIGN_IDENTITY   codesign identity (default: the first "Developer ID Application", else ad hoc)
 #   NOTARY_PROFILE  notarytool keychain profile; when set, the app is notarized and stapled
 set -euo pipefail
@@ -8,14 +8,24 @@ version=$(cat VERSION)
 build_number=${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}
 
 bash scripts/prepare-engine.sh
-swift build -c release --arch arm64 --arch x86_64
-bin=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+swift build -c release --arch arm64
+bin=$(swift build -c release --arch arm64 --show-bin-path)
 
 app=build/DriveSync.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/DriveSync" "$app/Contents/MacOS/DriveSync"
 cp Vendor/rclone "$app/Contents/MacOS/rclone"
+# Validate both native executables before signing or notarizing the app.
+for executable in "$app"/Contents/MacOS/*; do
+  if [[ $(lipo -archs "$executable") != arm64 ]]; then
+    echo "$executable must contain only Apple silicon code" >&2; exit 1
+  fi
+  minimum=$(xcrun vtool -show-build "$executable" | awk '$1 == "minos" { print $2 }')
+  if [[ "$minimum" != 14.0 ]]; then
+    echo "$executable must target the advertised minimum, macOS 14.0" >&2; exit 1
+  fi
+done
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp LICENSE THIRD-PARTY.txt "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -32,6 +42,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$build_number</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSRequiresNativeExecution</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>MIT License. Includes rclone (MIT).</string>
@@ -53,10 +64,11 @@ codesign --verify --deep --strict "$app"
 echo "Signed with: $identity"
 
 if [[ -n "${NOTARY_PROFILE:-}" ]]; then
-  zip=build/DriveSync-$version.zip
+  zip=build/DriveSync-$version-Apple-Silicon.zip
   ditto -c -k --norsrc --keepParent "$app" "$zip"
   xcrun notarytool submit "$zip" --keychain-profile "$NOTARY_PROFILE" --wait
   xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
   rm -f "$zip"
   ditto -c -k --norsrc --keepParent "$app" "$zip"
   echo "Notarized: $zip"

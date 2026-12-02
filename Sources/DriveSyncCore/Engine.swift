@@ -352,6 +352,8 @@ public enum Engine {
         guard outcome.state == .complete, !removals.isEmpty else { return outcome }
 
         // Remove only the reviewed files. A file that came back on the Mac since Compare is kept.
+        // Turn off rclone's empty-directory pruning for this stage. Drive checks emptiness and
+        // trashes a directory in separate requests, so pruning could remove unreviewed children.
         let list = FileManager.default.temporaryDirectory.appendingPathComponent("drivesync-remove-\(UUID().uuidString)")
         defer { JSON.remove(list) }
         var data = Data()
@@ -359,6 +361,7 @@ public enum Engine {
         try data.write(to: list)
         let first = outcome
         let syncArgs = ["sync", pair.source, target(pair), "--files-from0", list.path, "--delete-after",
+                        "--disable", "CanHaveEmptyDirectories",
                         "--max-delete", String(removals.count), "--backup-dir", backup] + commonArguments(profile)
             + comparisonArguments(pair, mode: .mirror)
         var second = try step(syncArgs, env: env, pair: pair, deadline: deadline, control: control) { next in
