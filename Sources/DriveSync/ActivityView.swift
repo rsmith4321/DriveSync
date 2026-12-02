@@ -53,7 +53,8 @@ struct LiveProgressCard: View {
                     stat("Speed", progress.paused ? "—" : Format.speed(progress.speed))
                     stat("Time left", eta(progress))
                     if let days = daysLeft(progress), days >= 1 {
-                        stat("At 750 GB a day", "about \(Int(days.rounded(.up))) days")
+                        stat("Estimated days", "about \(Int(days.rounded(.up))) days")
+                            .help("This estimate uses transfer speed and Google Workspace’s daily upload limit. Other activity in your Google account can change it.")
                     }
                     if !compact { stat("Checked", Format.count(progress.checks)) }
                 }
@@ -142,33 +143,60 @@ struct GoogleLimitNotice: View {
 
     var body: some View {
         let limit = report.googleDriveLimit ?? report.liveProgress?.googleDriveLimit
+        let explanation = GoogleLimitExplanation(kind: limit?.kind)
         VStack(alignment: .leading, spacing: 4) {
-            Label(label(limit), systemImage: "clock.badge.exclamationmark")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.orange)
-            if report.state == .quota {
-                if let next = report.resumeAt {
-                    Text("DriveSync will try again \(next.formatted(date: .abbreviated, time: .shortened)).")
-                } else if let message = report.message {
-                    Text(message)
+            VStack(alignment: .leading, spacing: 4) {
+                Label(explanation.title, systemImage: "clock.badge.exclamationmark")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.orange)
+                Text(explanation.summary)
+                if report.state == .quota {
+                    if let next = report.resumeAt {
+                        Text("Next DriveSync check \(next.formatted(date: .abbreviated, time: .shortened)).")
+                    } else if let message = report.message {
+                        Text(message)
+                    }
+                } else if report.state.isActive && limit?.retrying == true {
+                    Text("DriveSync is retrying. You can leave this backup running.")
                 }
-            } else if report.state.isActive && limit?.retrying == true {
-                Text("DriveSync is retrying the request. You can leave this backup running.")
+                if let limit {
+                    Text("Last reported \(limit.lastSeenAt.formatted(date: .abbreviated, time: .shortened)).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
-            if let limit {
-                Text("Last reported \(limit.lastSeenAt.formatted(date: .abbreviated, time: .shortened)).")
-                    .font(.caption).foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            DisclosureGroup("About this Google Drive limit") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(explanation.detail)
+                    Link("Google Drive limits", destination: URL(string: "https://developers.google.com/workspace/drive/api/guides/quotas")!)
+                }
+                .padding(.top, 4)
             }
+            .font(.caption)
         }
         .font(.callout)
-        .accessibilityElement(children: .combine)
     }
+}
 
-    private func label(_ limit: GoogleDriveLimit?) -> String {
-        switch limit?.kind {
-        case .uploadLimit: "Google Drive reported an upload limit"
-        case .requestRate: "Google Drive throttled requests"
-        case nil: "Google Drive limited this backup"
+struct GoogleLimitExplanation {
+    let title: String
+    let summary: String
+    let detail: String
+
+    init(kind: GoogleDriveLimit.Kind?) {
+        switch kind {
+        case .uploadLimit:
+            title = "Google Drive reported an upload limit"
+            summary = "Google Workspace allows 750 GB of uploads and copies per user per day across My Drive and shared drives."
+            detail = "Uploads and copies from other apps and devices using this account count toward the same limit. Google doesn’t share your exact usage or reset time with DriveSync. The next check shows when DriveSync will try again."
+        case .requestRate:
+            title = "Google Drive throttled requests"
+            summary = "Google temporarily limited how often DriveSync could make requests."
+            detail = "Request throttling is separate from the daily limit on upload and copy size. DriveSync waits before retrying. The next check is scheduled by DriveSync."
+        case nil:
+            title = "Google Drive limited this backup"
+            summary = "Google Drive reported a limit for this run."
+            detail = "Google may temporarily throttle requests or stop uploads when the daily upload limit is reached. This report records the time DriveSync plans to check again when a retry is scheduled."
         }
     }
 }

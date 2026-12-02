@@ -6,13 +6,14 @@ with the app closed. Uploads use [rclone](https://rclone.org), which ships insid
 
 ## Install
 
-Download **DriveSync-0.2.0-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
+Download **DriveSync-0.3.0-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
 **DriveSync.app** to Applications, and open it. Both DriveSync and its sync engine run natively
 on Apple silicon without Rosetta.
 [DriveSync website](https://drivesyncapp.com/) · [Download DriveSync](https://github.com/rsmith4321/DriveSync/releases/latest)
 
 ## Back up
 
+- **Folders to Back Up** lets you choose a source once. Select **Whole Folder**, expand any branch, and uncheck the folders to skip. New folders are included automatically unless they fall under an exclusion. Existing pairs using **Only Selected Subfolders** keep their saved selection.
 - **Compare** previews changes in a folder tree. Search the displayed paths or filter by status. Update identifies newer Drive copies separately. Unchanged files are counted per folder. Select checksum comparison in the pair settings when you need to detect changes with the same size and modification time.
 - **Update or Mirror**, switched per folder pair (like FreeFileSync's sync variants):
   - **Update** uploads missing files and local changes, preserves newer Drive copies, and leaves destination-only files in place.
@@ -23,12 +24,12 @@ on Apple silicon without Rosetta.
 - **Multiple backups** need separate destination folders. Reuse one connection for folders on the same Drive. DriveSync checks for overlapping paths across profiles and can recognize two connections to the same Drive. Imported connections rooted at different subfolders can give the same physical folder different paths.
 - **Nightly schedule** (a launchd agent), with a time limit or "run until done", keep-awake, and
   pause on battery or when the Mac is hot. It also runs after a night the Mac slept through.
-- **Google Drive limits** appear in Activity, the menu bar and reports. DriveSync distinguishes request throttling from an upload-limit response and shows the next retry time. Reviewed Mirror jobs ask for a fresh review when the limit clears.
+- **Google Drive limits** appear in Activity, the menu bar and reports. DriveSync distinguishes short-term request throttling from an upload-limit response. Google documents a 750 GB daily upload and copy limit per Workspace user across My Drive and shared drives. Your next retry is when DriveSync will try again. Google’s error does not supply your account-wide byte count or a reset time. [Google Drive quotas](https://developers.google.com/workspace/drive/api/guides/quotas) Reviewed Mirror jobs ask for a fresh review when the limit clears.
 - **Reports** for every run (kept 90 days): what uploaded, errors in plain words, and what is left.
 - **Menu bar** progress, pause, resume and stop. Closing the window or quitting doesn't stop an upload.
 - **Command line** for scripts, e.g. to run after another backup job:
   `drivesync run --profile "Photo Archive"` (install it from Settings), and
-  `drivesync mode --profile "Photo Archive" mirror` to switch modes.
+  `drivesync mode --profile "Photo Archive" mirror` to switch modes. When adding a pair, repeat `--exclude-folder "relative/path"` for each folder to skip.
 
 ## Connect Google Drive
 

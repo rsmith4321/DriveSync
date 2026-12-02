@@ -30,8 +30,10 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
     public var remote: String
     /// Folder inside Drive, without leading or trailing slashes.
     public var destination: String
-    /// Top-level subfolders to include. Empty means everything.
+    /// Legacy selection of top-level subfolders. Empty uses the whole source, subject to exclusions.
     public var includeSubfolders: [String]
+    /// Source-relative folders excluded from backup. New folders remain in scope by default.
+    public var excludedSubfolders: [String]
     /// Extra rclone filter rules, each starting with "+ " or "- ".
     public var filters: [String]
     public var sourceIdentity: SourceIdentity?
@@ -40,7 +42,8 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
     public var compareByChecksum: Bool
 
     public init(id: UUID = UUID(), name: String = "", source: String = "", remote: String = "",
-                destination: String = "", includeSubfolders: [String] = [], filters: [String] = [],
+                destination: String = "", includeSubfolders: [String] = [], excludedSubfolders: [String] = [],
+                filters: [String] = [],
                 sourceIdentity: SourceIdentity? = nil, mode: SyncMode = .update, compareByChecksum: Bool = false) {
         self.id = id
         self.name = name
@@ -48,6 +51,7 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
         self.remote = remote
         self.destination = destination
         self.includeSubfolders = includeSubfolders
+        self.excludedSubfolders = excludedSubfolders
         self.filters = filters
         self.sourceIdentity = sourceIdentity
         self.mode = mode
@@ -55,7 +59,8 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, source, remote, destination, includeSubfolders, filters, sourceIdentity, mode, compareByChecksum
+        case id, name, source, remote, destination, includeSubfolders, excludedSubfolders, filters, sourceIdentity, mode, compareByChecksum
+        case folderExclusionFilterCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -66,10 +71,36 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
         remote = try c.decode(String.self, forKey: .remote)
         destination = try c.decode(String.self, forKey: .destination)
         includeSubfolders = try c.decodeIfPresent([String].self, forKey: .includeSubfolders) ?? []
+        excludedSubfolders = try c.decodeIfPresent([String].self, forKey: .excludedSubfolders) ?? []
         filters = try c.decodeIfPresent([String].self, forKey: .filters) ?? []
+        let compatibilityRules = Engine.literalFolderExclusionRules(excludedSubfolders)
+        if try c.decodeIfPresent(Int.self, forKey: .folderExclusionFilterCount) == compatibilityRules.count,
+           filters.starts(with: compatibilityRules) {
+            filters.removeFirst(compatibilityRules.count)
+        }
         sourceIdentity = try c.decodeIfPresent(SourceIdentity.self, forKey: .sourceIdentity)
         mode = try c.decodeIfPresent(SyncMode.self, forKey: .mode) ?? .update
         compareByChecksum = try c.decodeIfPresent(Bool.self, forKey: .compareByChecksum) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(source, forKey: .source)
+        try c.encode(remote, forKey: .remote)
+        try c.encode(destination, forKey: .destination)
+        try c.encode(includeSubfolders, forKey: .includeSubfolders)
+        try c.encode(excludedSubfolders, forKey: .excludedSubfolders)
+        let compatibilityRules = Engine.literalFolderExclusionRules(excludedSubfolders)
+        // An older waiting worker ignores the new folder field but still reads filters.
+        try c.encode(compatibilityRules + filters, forKey: .filters)
+        if !compatibilityRules.isEmpty {
+            try c.encode(compatibilityRules.count, forKey: .folderExclusionFilterCount)
+        }
+        try c.encodeIfPresent(sourceIdentity, forKey: .sourceIdentity)
+        try c.encode(mode, forKey: .mode)
+        try c.encode(compareByChecksum, forKey: .compareByChecksum)
     }
 
     public var displayName: String {

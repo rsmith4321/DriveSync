@@ -29,8 +29,8 @@
       "description": "A native Mac app that backs up local folders to Google Drive.",
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "macOS 14 or later on Apple silicon",
-      "softwareVersion": "0.2.0",
-      "downloadUrl": "https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip",
+      "softwareVersion": "0.3.0",
+      "downloadUrl": "https://github.com/rsmith4321/DriveSync/releases/download/v0.3.0/DriveSync-0.3.0-Apple-Silicon.zip",
       "author": {"@type": "Person", "name": "Ryan Smith", "url": "https://www.ryansmithphotography.com/"}
     }
   </script>
@@ -54,7 +54,7 @@
           <span aria-hidden="true" class="theme-moon">☾</span>
           <span aria-hidden="true" class="theme-sun">☀</span>
         </button>
-        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip">Download</a>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.0/DriveSync-0.3.0-Apple-Silicon.zip">Download</a>
       </div>
     </div>
   </header>
@@ -67,10 +67,10 @@
           <h1>Back up your Mac folders to Google Drive.</h1>
           <p class="lead">See what will change before you upload. Keep extra files in Drive with Update, or use Mirror to keep the Drive backup in step with your Mac.</p>
           <div class="actions">
-            <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+            <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.0/DriveSync-0.3.0-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
             <a class="button button-secondary" href="/setup/">Setup guide</a>
           </div>
-          <p class="requirements">Apple silicon · macOS 14 or later · Version 0.2.0</p>
+          <p class="requirements">Apple silicon · macOS 14 or later · Version 0.3.0</p>
         </div>
         <figure class="hero-figure">
           <a class="app-shot" href="/assets/compare.webp" aria-label="Open the larger DriveSync Compare screenshot">
@@ -124,7 +124,7 @@
             <p class="mode-note">Use Mirror when the Mac folder is the source of truth.</p>
           </article>
         </div>
-        <p class="section-note">Both modes leave your Mac source files in place and keep overwritten Drive copies in Recover Versions.</p>
+        <p class="section-note">With either mode, choose a whole folder and uncheck any subfolders to skip. New folders elsewhere are included automatically.</p>
         <div class="recovery-grid">
           <div class="recovery-copy">
             <h3>Restore an earlier copy to your Mac.</h3>
@@ -173,7 +173,7 @@
         <div class="faq">
           <details>
             <summary>Which Macs can run it?</summary>
-            <p>DriveSync 0.2.0 runs on Apple silicon Macs with macOS 14 or later. Check <strong>Apple menu → About This Mac</strong> for your Mac’s chip and macOS version.</p>
+            <p>DriveSync 0.3.0 runs on Apple silicon Macs with macOS 14 or later. Check <strong>Apple menu → About This Mac</strong> for your Mac’s chip and macOS version.</p>
           </details>
           <details>
             <summary>Why do I need to set up Google API access?</summary>
@@ -184,8 +184,8 @@
             <p>DriveSync holds removals when the included source appears empty. Unattended runs with more than 1,000 proposed removals require a Compare review. Mirror caps removals at 10,000 per pair and leaves Drive-only empty folders in place.</p>
           </details>
           <details>
-            <summary>What if Google pauses my uploads?</summary>
-            <p>When Google reports its upload limit, DriveSync pauses and can retry later. Check Reports for what transferred and what still needs to upload. <a href="https://developers.google.com/workspace/drive/api/guides/quotas">Google Drive quotas</a></p>
+            <summary>What is Google Drive’s daily upload limit?</summary>
+            <p>Google Workspace documents a 750 GB upload and copy limit per user per day across My Drive and shared drives. Other apps count toward the same limit. DriveSync shows when it will try again. Google determines when uploads can resume. <a href="/setup/#upload-limit">Upload limits and retry timing</a> · <a href="https://developers.google.com/workspace/drive/api/guides/quotas">Google Drive quotas</a></p>
           </details>
           <details>
             <summary>Where are my sign-in details stored?</summary>
@@ -202,8 +202,8 @@
           <p>Apple silicon · macOS 14 or later</p>
         </div>
         <div class="actions">
-          <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
-          <a class="button button-secondary" href="https://github.com/rsmith4321/DriveSync/releases/tag/v0.2.0">Release notes</a>
+          <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.0/DriveSync-0.3.0-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+          <a class="button button-secondary" href="https://github.com/rsmith4321/DriveSync/releases/tag/v0.3.0">Release notes</a>
         </div>
       </div>
     </section>

@@ -126,7 +126,10 @@ public enum Engine {
     }
 
     public static func filterRules(for pair: FolderPair) -> [String] {
-        var rules = defaultExcludes + pair.filters
+        // rclone uses the first applicable rule. A selected folder exclusion takes
+        // precedence over an include rule that would otherwise copy from that folder.
+        let folderExclusions = literalFolderExclusionRules(pair.excludedSubfolders)
+        var rules = defaultExcludes + folderExclusions + pair.filters
         if !pair.includeSubfolders.isEmpty {
             if pair.filters.contains(where: { $0.hasPrefix("+ ") }) {
                 // rclone uses the first matching rule. Establish the folder boundary before
@@ -165,6 +168,13 @@ public enum Engine {
         return args
     }
 
+    private static func isExcluded(_ path: String, by folders: Set<String>) -> Bool {
+        guard !folders.isEmpty else { return false }
+        if folders.contains(path) { return true }
+        let scalars = path.unicodeScalars
+        return scalars.indices.contains { scalars[$0] == "/" && folders.contains(String(scalars[..<$0])) }
+    }
+
     // MARK: Compare
 
     public static func compare(_ pair: FolderPair, profile: Profile,
@@ -182,6 +192,7 @@ public enum Engine {
         var removalRecords = 0
         var duplicates = false
         var log = LogReader()
+        let excludedFolders = Set(pair.excludedSubfolders)
         let effectiveMode = mode ?? pair.mode
         let args = ["sync", pair.source, target(pair), "--dry-run", "--combined", combined.path]
             // rclone reports a newer destination as a combined-file match. Its debug
@@ -203,7 +214,7 @@ public enum Engine {
             }
             guard let object = record["object"] as? String else { return }
             if message == "Destination is newer than source, skipping" { newerOnDrive.insert(object) }
-            guard let skipped = record["skipped"] as? String else { return }
+            guard let skipped = record["skipped"] as? String, !isExcluded(object, by: excludedFolders) else { return }
             if skipped == "make directory", !object.isEmpty { foldersToCreate.insert(object) }
             let size = (record["size"] as? NSNumber)?.int64Value ?? 0
             if skipped == "copy" || skipped == "delete" { sizes[object] = size }
@@ -226,6 +237,9 @@ public enum Engine {
                             googleDriveLimit: GoogleDriveLimit?) throws -> CompareResult {
         let builder = TreeBuilder(name: pair.displayName, path: "")
         var removals: [String] = []
+        // The deletion list bypasses normal rclone filters. Independently protect the
+        // excluded folder and any canonically-equivalent spelling before approving files.
+        let excludedFolders = Set(pair.excludedSubfolders)
         guard let handle = FileHandle(forReadingAtPath: combined.path) else {
             throw fail("Compare couldn't read its results.")
         }
@@ -243,10 +257,12 @@ public enum Engine {
             case "+": status = .new
             case "*": status = .changed
             case "=": status = newerOnDrive.contains(path) ? .newerOnDrive : .same
-            case "-": status = .onlyOnDrive; removals.append(path)
+            case "-": status = .onlyOnDrive
             case "!": throw fail("rclone couldn't compare one or more files. Try Compare again.")
             default: throw fail("Compare found an entry it doesn't understand.")
             }
+            guard !isExcluded(path, by: excludedFolders) else { return }
+            if status == .onlyOnDrive { removals.append(path) }
             builder.add(path: path, status: status, size: status == .same ? nil : sizes[path])
         }
         while true {

@@ -38,7 +38,7 @@
           <span aria-hidden="true" class="theme-moon">☾</span>
           <span aria-hidden="true" class="theme-sun">☀</span>
         </button>
-        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip">Download</a>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.0/DriveSync-0.3.0-Apple-Silicon.zip">Download</a>
       </div>
     </div>
   </header>
@@ -100,7 +100,9 @@
         </section>
         <section id="first-backup"><h2>Preview your first backup</h2>
           <ol class="guide-steps">
-            <li><h3>Choose a small local folder</h3><p>For a first run, put a sample file in a new folder on your Mac. Choose <strong>New Backup</strong>, name it, then select <strong>Add Folder Pair…</strong>. Set the local folder, choose your Google connection, and click <strong>Browse…</strong> beside <strong>Folder in Drive</strong>. Choose or create a dedicated destination folder.</p></li>
+            <li><h3>Choose a small local folder</h3><p>For a first run, put a sample file in a new folder on your Mac. Choose <strong>New Backup</strong>, name it, then select <strong>Add Folder Pair…</strong>. Set the local folder, choose your Google connection, and click <strong>Browse…</strong> beside <strong>Folder in Drive</strong>. Choose or create a dedicated destination folder. For a larger source, open <strong>Folders to Back Up… → Whole Folder</strong>. Expand a branch and uncheck any folder you want to skip. New folders elsewhere will be included automatically.</p>
+              <figure class="guide-shot"><img src="/assets/folder-selection.webp" alt="Whole Folder selected with Draft Exports unchecked inside Campaign Design. Its sibling folders are checked." width="1200" height="1040" loading="lazy" decoding="async"></figure>
+            </li>
             <li><h3>Start with Update and compare</h3><p>Choose <strong>Update</strong>, save the pair, and click <strong>Compare</strong>. The preview should list the sample file as new. Update uploads missing files and local changes, keeps newer Drive versions, and leaves Drive-only files in place.</p></li>
             <li><h3>Verify the first upload</h3><p>Run the backup and open the destination folder on Google Drive. Confirm your sample file is there, then run <strong>Compare</strong> again. The uploaded file should now count as matching.</p></li>
           </ol>
@@ -112,7 +114,11 @@
           <details><summary>DriveSync rejects the JSON or Google reports an invalid client.</summary><p>In Google Auth Platform → Clients, check that the client is a <strong>Desktop app</strong>. Download its JSON or create a replacement Desktop client. Import that file on the Mac and sign in again. A web client, service-account key, or API key cannot authorize this connection.</p></details>
           <details><summary>Existing folders are missing in Browse.</summary><p>Check the connected account and access level. With Limited Access, create a fresh backup folder from DriveSync. To use an existing archive, make a new Full Drive Access connection and select it in the folder pair. Compare again before uploading.</p></details>
           <details><summary>A scheduled connection stops working after a week.</summary><p>Check whether an External project is still in Testing. Follow the publishing instructions above or use a Personal project for your own account. Reconnect in DriveSync to obtain a fresh sign-in after changing the Google project.</p></details>
-          <details><summary>Google is rate limiting my backup.</summary><p>Open <strong>Activity</strong> or <strong>Reports</strong> for the reason and retry time. For request throttling, DriveSync backs off. For an upload limit, DriveSync waits longer. A Mirror run that needs a new removal review will ask you to compare again. Creating another OAuth client does not lift Google’s account limits. A storage-full message needs space on Drive before the upload can finish. <a href="https://developers.google.com/workspace/drive/api/guides/handle-errors">Google Drive error guide</a></p></details>
+          <details id="upload-limit" open><summary>Google is rate limiting my backup. What does the 750 GB limit mean?</summary>
+            <p>Google documents a <strong>750 GB daily upload and copy limit per Google Workspace user</strong>, shared across My Drive and shared drives. Uploads you made through another app count toward the same user limit. If an upload crosses the limit, Google can let that file finish and hold further uploads or copies for 24 hours. <a href="https://developers.google.com/workspace/drive/api/guides/quotas">Google’s Drive quota guide</a></p>
+            <p>Open <strong>Activity</strong> to see the reason and next retry. Google’s upload-limit response does not give DriveSync your account-wide byte total or the time the restriction will lift. The displayed retry time is when DriveSync will try again. Completed files stay on Drive and the next pass checks what remains.</p>
+            <p>A <strong>request-rate limit</strong> means Google received too many API requests in a short period. DriveSync backs off and retries. A <strong>storage-full</strong> message means the destination needs free space. A reviewed Mirror run may ask for a fresh comparison before removing files. <a href="https://developers.google.com/workspace/drive/api/guides/handle-errors">Google Drive error guide</a></p>
+          </details>
         </section>
       </article>
     </div>

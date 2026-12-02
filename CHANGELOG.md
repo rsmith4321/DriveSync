@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Select a whole source folder and uncheck individual folders at any depth. Newly added folders and files are included automatically outside excluded branches.
+- Compare, Update, and Mirror respect the same folder exclusions. Existing pairs keep their selected-subfolder settings, and the command line supports repeatable `--exclude-folder` arguments.
+- Activity and the setup guide explain Google’s daily upload allowance, request throttling, and what the next retry time means.
+
 ## 0.2.0
 
 - DriveSync is now Apple silicon only. The app and its sync engine both target macOS 14 and run natively without Rosetta.

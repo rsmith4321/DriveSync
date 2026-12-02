@@ -15,13 +15,37 @@ extension Engine {
               }) else {
             throw fail("DriveSync couldn't save this path as an exclusion. Filter paths must be relative and contain no line breaks or control characters.")
         }
+        if folder { return literalFolderExclusionRule(path) }
         var pattern = escapeGlob(path)
-        if folder { return "- /" + pattern + "{,/**}" }
         // Encode trailing whitespace so an edit in Extra Filters preserves the exact name.
         if let last = scalars.last, CharacterSet.whitespaces.contains(last) {
             pattern.unicodeScalars.removeLast()
             pattern += "[\(last)]"
         }
         return "- /" + pattern
+    }
+
+    /// Use after validating the source-relative folder path.
+    static func literalFolderExclusionRule(_ path: String) -> String {
+        // A Mac and Drive can store different Unicode spellings for the same name.
+        // rclone matches filters before its sync comparison normalizes file paths.
+        let components = path.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
+        let pattern = components.map { component in
+            String(component).map { character in
+                let literal = String(character)
+                let spellings = [literal, literal.precomposedStringWithCanonicalMapping,
+                                 literal.decomposedStringWithCanonicalMapping]
+                var seen = Set<Data>()
+                let alternatives = spellings.filter { seen.insert(Data($0.utf8)).inserted }.map(escapeGlob)
+                if alternatives.count == 1 { return alternatives[0] }
+                let escaped = alternatives.map { $0.replacingOccurrences(of: ",", with: "\\,") }
+                return "{" + escaped.joined(separator: ",") + "}"
+            }.joined()
+        }.joined(separator: "/")
+        return "- /" + pattern + "{,/**}"
+    }
+
+    static func literalFolderExclusionRules(_ paths: [String]) -> [String] {
+        Set(paths).sorted().map(literalFolderExclusionRule)
     }
 }

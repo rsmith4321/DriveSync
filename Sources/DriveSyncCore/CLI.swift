@@ -24,8 +24,9 @@ public enum CLI {
       report [--profile NAME] [--days N] [--json]
                                   Past runs (kept for 90 days).
       list                        Backups and Google Drive connections.
-      add --profile NAME --source PATH --drive REMOTE:FOLDER [--only SUB1,SUB2] [--mirror] [--checksum]
-                                  Add a folder pair (creates the backup if needed).
+      add --profile NAME --source PATH --drive REMOTE:FOLDER [--only SUB1,SUB2] [--exclude-folder PATH] [--mirror] [--checksum]
+                                  Add a folder pair (creates the backup if needed). Repeat
+                                  --exclude-folder for each source-relative folder to skip.
       mode --profile NAME update|mirror [--pair NAME]
                                   Switch a backup's pairs between Update (never deletes
                                   on Drive) and Mirror (files gone from the Mac move to
@@ -115,19 +116,7 @@ public enum CLI {
                 for connection in try Connections.all() { print("Connection: \(connection.name) (\(connection.accessDescription))") }
                 return 0
             case "add":
-                guard let name = option("--profile"), let source = option("--source"), let drive = option("--drive"),
-                      let colon = drive.firstIndex(of: ":") else { fputs(usage + "\n", stderr); return 2 }
-                var profile = (try? ProfileStore.find(name)) ?? Profile(name: name)
-                let only = option("--only").map { $0.split(separator: ",").map { String($0) } } ?? []
-                var pair = FolderPair(source: URL(fileURLWithPath: source).standardizedFileURL.path,
-                                      remote: String(drive[..<colon]),
-                                      destination: String(drive[drive.index(after: colon)...]),
-                                      includeSubfolders: only,
-                                      mode: args.contains("--mirror") ? .mirror : .update)
-                pair.compareByChecksum = args.contains("--checksum")
-                profile.pairs.append(pair)
-                try ProfileStore.save(profile)
-                print("Added \(source) → \(drive) to “\(name)”.")
+                guard try addFolderPair(args) else { fputs(usage + "\n", stderr); return 2 }
                 return 0
             case "mode":
                 var name: String?, only: String?, mode: SyncMode?
@@ -187,6 +176,53 @@ public enum CLI {
             fputs("drivesync: \(error.localizedDescription)\n", stderr)
             return 1
         }
+    }
+
+    private static func addFolderPair(_ arguments: [String]) throws -> Bool {
+        var values: [String: String] = [:]
+        var exclusions = [String]()
+        var mode = SyncMode.update
+        var checksum = false
+        var remaining = arguments[...]
+        while let argument = remaining.popFirst() {
+            let parts = argument.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard let key = parts.first.map(String.init) else { return false }
+            switch key {
+            case "--mirror", "--checksum", "--json":
+                guard parts.count == 1 else { return false }
+                if key == "--mirror" { mode = .mirror }
+                if key == "--checksum" { checksum = true }
+            case "--profile", "--source", "--drive", "--only", "--exclude-folder":
+                let value: String
+                if parts.count == 2 {
+                    value = String(parts[1])
+                } else {
+                    guard let next = remaining.popFirst(), !next.hasPrefix("--") else { return false }
+                    value = next
+                }
+                guard !value.isEmpty else { return false }
+                if key == "--exclude-folder" {
+                    exclusions.append(value)
+                } else {
+                    guard values.updateValue(value, forKey: key) == nil else { return false }
+                }
+            default:
+                return false
+            }
+        }
+        guard let name = values["--profile"], let source = values["--source"], let drive = values["--drive"],
+              let colon = drive.firstIndex(of: ":") else { return false }
+        let only = values["--only"]?.components(separatedBy: ",") ?? []
+        guard !only.contains("") else { return false }
+        var profile = (try? ProfileStore.find(name)) ?? Profile(name: name)
+        let pair = FolderPair(source: URL(fileURLWithPath: source).standardizedFileURL.path,
+                              remote: String(drive[..<colon]), destination: String(drive[drive.index(after: colon)...]),
+                              includeSubfolders: only, excludedSubfolders: exclusions, mode: mode,
+                              compareByChecksum: checksum)
+        profile.pairs.append(pair)
+        try ProfileStore.save(profile)
+        print("Added \(source) → \(drive) to “\(name)”.")
+        return true
     }
 
     static func printReport(_ report: RunReport, json: Bool) throws {

@@ -290,7 +290,7 @@ public enum PairRules {
     public static let reserved = "_Replaced"
 
     public static func validate(_ pair: FolderPair) throws {
-        guard pair.source.hasPrefix("/") else { throw fail("Choose a local folder.") }
+        guard pair.source.hasPrefix("/"), !pair.source.contains("\0") else { throw fail("Choose a local folder.") }
         guard Connections.isValidName(pair.remote) else { throw fail("Choose a Google Drive connection.") }
         guard isSafeDrivePath(pair.destination) else {
             throw fail("Choose a Drive folder (not the top level of Drive and not inside _Replaced).")
@@ -303,6 +303,9 @@ public enum PairRules {
         }
         for name in pair.includeSubfolders where name.isEmpty || name.contains("/") {
             throw fail("A selected subfolder name is not valid.")
+        }
+        for path in pair.excludedSubfolders {
+            _ = try Engine.exclusionRule(for: path, folder: true)
         }
     }
 

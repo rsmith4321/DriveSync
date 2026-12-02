@@ -9,8 +9,7 @@ struct PairEditor: View {
     let profile: Profile
     @State var pair: FolderPair
 
-    @State private var subfolders: [String] = []
-    @State private var limitSubfolders = false
+    @State private var choosingScope = false
     @State private var filtersText = ""
     @State private var browsing = false
     @State private var dropTargeted = false
@@ -78,38 +77,19 @@ struct PairEditor: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if !subfolders.isEmpty {
-                    Section {
-                        Toggle("Only back up some subfolders", isOn: $limitSubfolders)
-                        if limitSubfolders {
-                            ScrollView {
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading) {
-                                    ForEach(subfolders, id: \.self) { name in
-                                        Toggle(name, isOn: Binding(
-                                            get: { pair.includeSubfolders.contains(name) },
-                                            set: { on in
-                                                if on { pair.includeSubfolders.append(name) } else { pair.includeSubfolders.removeAll { $0 == name } }
-                                            }))
-                                        .toggleStyle(.checkbox)
-                                        .lineLimit(1)
-                                    }
-                                }
-                            }
-                            .frame(maxHeight: 140)
-                            HStack {
-                                Button("Select All") { pair.includeSubfolders = subfolders }
-                                Button("Select None") { pair.includeSubfolders = [] }
-                            }
-                            .controlSize(.small)
-                        }
-                    } header: {
-                        Text("Subfolders")
-                    } footer: {
-                        Text(limitSubfolders
-                             ? "New subfolders aren't included until you tick them."
-                             : "Everything inside the folder is backed up, including every subfolder and empty folders.")
-                            .foregroundStyle(.secondary)
+                Section {
+                    LabeledContent("Scope") {
+                        Text(scopeSummary)
                     }
+                    Button("Folders to Back Up…") { choosingScope = true }
+                        .disabled(pair.source.isEmpty)
+                } header: {
+                    Text("Folders to Back Up")
+                } footer: {
+                    Text(pair.includeSubfolders.isEmpty
+                         ? "New folders are included automatically unless they are inside an excluded folder."
+                         : "Only your selected top-level subfolders are backed up.")
+                        .foregroundStyle(.secondary)
                 }
 
                 Section {
@@ -147,9 +127,14 @@ struct PairEditor: View {
         .frame(width: 640, height: 680)
         .onAppear {
             filtersText = pair.filters.joined(separator: "\n")
-            limitSubfolders = !pair.includeSubfolders.isEmpty
             if pair.remote.isEmpty { pair.remote = model.connections.first?.name ?? "" }
-            loadSubfolders()
+        }
+        .sheet(isPresented: $choosingScope) {
+            FolderScopeEditor(source: URL(fileURLWithPath: pair.source),
+                              onDone: { selection in
+                pair.includeSubfolders = selection.savedIncludes
+                pair.excludedSubfolders = selection.savedExcludes
+            }, selection: FolderScopeSelection(includes: pair.includeSubfolders, excludes: pair.excludedSubfolders))
         }
         .sheet(isPresented: $browsing) {
             DriveBrowser(remote: pair.remote, initialPath: pair.destination) { path in
@@ -204,31 +189,25 @@ struct PairEditor: View {
         if panel.runModal() == .OK, let url = panel.url { setSource(url) }
     }
 
-    private func setSource(_ url: URL) {
-        pair.source = url.path
-        pair.includeSubfolders = []
-        limitSubfolders = false
-        if pair.destination.isEmpty { pair.destination = url.lastPathComponent }
-        loadSubfolders()
+    private var scopeSummary: String {
+        if !pair.includeSubfolders.isEmpty {
+            let selected = "Selected subfolders (\(pair.includeSubfolders.count))"
+            return pair.excludedSubfolders.isEmpty ? selected : selected + ", \(pair.excludedSubfolders.count) excluded"
+        }
+        if !pair.excludedSubfolders.isEmpty {
+            return "Whole folder, \(pair.excludedSubfolders.count) excluded"
+        }
+        return "Whole folder"
     }
 
-    private func loadSubfolders() {
-        guard !pair.source.isEmpty else { subfolders = []; return }
-        let url = URL(fileURLWithPath: pair.source)
-        let items = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey],
-                                                                  options: [.skipsHiddenFiles])) ?? []
-        subfolders = items.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-            .map(\.lastPathComponent)
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    private func setSource(_ url: URL) {
+        guard pair.source != url.path else { return }
+        pair.source = url.path
+        if pair.destination.isEmpty { pair.destination = url.lastPathComponent }
     }
 
     private func save() {
         pair.filters = filtersText.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        if !limitSubfolders { pair.includeSubfolders = [] }
-        if limitSubfolders && pair.includeSubfolders.isEmpty {
-            model.alert = "Tick at least one subfolder, or turn off “Only back up some subfolders”."
-            return
-        }
         var copy = profile
         if let index = copy.pairs.firstIndex(where: { $0.id == pair.id }) {
             copy.pairs[index] = pair

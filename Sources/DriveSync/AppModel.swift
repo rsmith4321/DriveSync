@@ -222,8 +222,13 @@ final class AppModel {
                 alert = "The folder pair changed. Compare again before adding an exclusion."
                 return
             }
-            current.pairs[index].filters.removeAll { $0 == rule }
-            current.pairs[index].filters.insert(rule, at: 0)
+            if node.isFolder {
+                let exclusions = current.pairs[index].excludedSubfolders + [node.path]
+                current.pairs[index].excludedSubfolders = Array(Set(exclusions)).sorted()
+            } else {
+                current.pairs[index].filters.removeAll { $0 == rule }
+                current.pairs[index].filters.insert(rule, at: 0)
+            }
             if save(current), let saved = profile(profileID),
                let updatedPair = saved.pairs.first(where: { $0.id == pair.id }) {
                 compare(updatedPair, in: saved)

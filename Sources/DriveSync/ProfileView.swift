@@ -365,8 +365,10 @@ struct PairRow: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
             }
-        } else if !pair.includeSubfolders.isEmpty {
-            Text("\(pair.includeSubfolders.count) subfolders selected")
+        } else if !pair.includeSubfolders.isEmpty || !pair.excludedSubfolders.isEmpty {
+            let selected = pair.includeSubfolders.isEmpty ? "Whole folder" : "\(pair.includeSubfolders.count) selected"
+            let excluded = pair.excludedSubfolders.isEmpty ? "" : " · \(pair.excludedSubfolders.count) excluded"
+            Text(selected + excluded)
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }

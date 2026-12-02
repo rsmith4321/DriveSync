@@ -78,9 +78,11 @@ extension EngineTests {
     }
 
     @MainActor
-    @Test func excludingCompareRowSavesBeforeIncludesAndRefreshesPreview() async throws {
+    @Test(arguments: [false, true])
+    func excludingCompareRowSavesBeforeIncludesAndRefreshesPreview(isFolder: Bool) async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        try write("excluded", "Selected [RAW].jpg", in: source)
+        let name = isFolder ? "Selected [RAW]" : "Selected [RAW].jpg"
+        try write("excluded", isFolder ? name + "/Photo.jpg" : name, in: source)
         try write("remaining", "Keep.jpg", in: source)
         var (profile, pair) = try makePair()
         pair.filters = ["+ /**"]
@@ -88,13 +90,14 @@ extension EngineTests {
         try JSON.write(profile, to: ProfileStore.url(profile.id))
         let model = AppModel()
         let before = try Engine.compare(pair, profile: profile)
-        let node = try #require(before.root.children?.first { $0.name == "Selected [RAW].jpg" })
+        let node = try #require(before.root.children?.first { $0.name == name })
         model.compares[pair.id] = .done(before)
 
         model.excludeFromCompare(node, pair: pair, profileID: profile.id)
         #expect(model.alert == nil)
         let afterSave = try ProfileStore.load(profile.id)
-        #expect(afterSave?.pairs.first?.filters == ["- /Selected \\[RAW\\].jpg", "+ /**"])
+        #expect(afterSave?.pairs.first?.excludedSubfolders == (isFolder ? [name] : []))
+        #expect(afterSave?.pairs.first?.filters == (isFolder ? ["+ /**"] : ["- /Selected \\[RAW\\].jpg", "+ /**"]))
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(5))
         while case .running = model.compares[pair.id], clock.now < deadline {
