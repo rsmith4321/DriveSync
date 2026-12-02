@@ -36,6 +36,7 @@ final class AppModel {
     var compares: [UUID: CompareState] = [:]
     var selection: SidebarItem?
     var alert: String?
+    var confirmDelete: Profile?
 
     @ObservationIgnored private var compareCancels: [UUID: CancelBox] = [:]
     @ObservationIgnored private var timer: Timer?
@@ -91,6 +92,14 @@ final class AppModel {
             alert = error.localizedDescription
             return false
         }
+    }
+
+    func rename(_ profile: Profile, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != profile.name else { return }
+        var copy = profile
+        copy.name = trimmed
+        save(copy)
     }
 
     func newProfile() {

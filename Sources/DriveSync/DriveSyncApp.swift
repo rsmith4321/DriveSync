@@ -36,6 +36,10 @@ struct DriveSyncApp: App {
             }
         }
 
+        Settings {
+            SettingsView().environment(model)
+        }
+
         MenuBarExtra {
             MenuBarView().environment(model)
         } label: {

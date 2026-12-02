@@ -4,7 +4,7 @@ import Foundation
 /// started with a command as its first argument.
 public enum CLI {
     static let commands: Set<String> = [
-        "run", "status", "report", "compare", "list", "add", "pause", "resume", "stop", "import-remote", "help",
+        "run", "status", "report", "compare", "list", "add", "mode", "pause", "resume", "stop", "import-remote", "help",
         "--help", "-h", "__worker", "__nightly", "__retry",
     ]
 
@@ -16,15 +16,19 @@ public enum CLI {
     static let usage = """
     Usage: drivesync <command> [options]
 
-      run --profile NAME          Run an Update backup now and wait for it to finish.
-                                  Uses the backup's time limit. Exit 0 when complete.
-      compare --profile NAME      Show what would upload (dry run). Uploads nothing.
+      run --profile NAME          Back up now (each pair in its Update or Mirror mode) and
+                                  wait. Uses the backup's time limit. Exit 0 when complete.
+      compare --profile NAME      Show what would upload or be removed (dry run). Changes nothing.
       status [--json]             The current or most recent run.
       report [--profile NAME] [--days N] [--json]
                                   Past runs (kept for 90 days).
       list                        Backups and Google Drive connections.
-      add --profile NAME --source PATH --drive REMOTE:FOLDER [--only SUB1,SUB2]
+      add --profile NAME --source PATH --drive REMOTE:FOLDER [--only SUB1,SUB2] [--mirror]
                                   Add a folder pair (creates the backup if needed).
+      mode --profile NAME update|mirror [--pair NAME]
+                                  Switch a backup's pairs between Update (never deletes
+                                  on Drive) and Mirror (files gone from the Mac move to
+                                  _Replaced on Drive; more than 1,000 needs a review).
       pause | resume | stop       Control the running backup.
       import-remote NAME [--config FILE] [--as NEWNAME]
                                   Import a Google Drive remote from rclone.conf.
@@ -68,7 +72,9 @@ public enum CLI {
                     print("  New:           \(Format.count(t.new.files)) files, \(Format.bytes(t.new.bytes))")
                     print("  Changed:       \(Format.count(t.changed.files)) files, \(Format.bytes(t.changed.bytes))")
                     print("  Same:          \(Format.count(t.same.files)) files")
-                    print("  Only on Drive: \(Format.count(t.onlyOnDrive.files)) files, \(Format.bytes(t.onlyOnDrive.bytes))")
+                    let label = pair.mode == .mirror ? "To remove:    " : "Only on Drive:"
+                    print("  \(label) \(Format.count(t.onlyOnDrive.files)) files, \(Format.bytes(t.onlyOnDrive.bytes))")
+                    if pair.mode == .mirror, let reason = result.mirrorBlockedReason { print("  Mirror is held back: \(reason)") }
                 }
                 return 0
             case "status":
@@ -93,7 +99,9 @@ public enum CLI {
                 for profile in try ProfileStore.all() {
                     let schedule = profile.schedule.enabled ? "nightly at \(profile.schedule.timeText)" : "manual"
                     print("\(profile.name) (\(schedule))")
-                    for pair in profile.pairs { print("  \(pair.source) → \(pair.remote):\(pair.destination)") }
+                    for pair in profile.pairs {
+                        print("  \(pair.source) → \(pair.remote):\(pair.destination) [\(pair.mode.label)]")
+                    }
                 }
                 for connection in try Connections.all() { print("Connection: \(connection.name) (\(connection.accessDescription))") }
                 return 0
@@ -105,9 +113,26 @@ public enum CLI {
                 profile.pairs.append(FolderPair(source: URL(fileURLWithPath: source).standardizedFileURL.path,
                                                 remote: String(drive[..<colon]),
                                                 destination: String(drive[drive.index(after: colon)...]),
-                                                includeSubfolders: only))
+                                                includeSubfolders: only,
+                                                mode: args.contains("--mirror") ? .mirror : .update))
                 try ProfileStore.save(profile)
                 print("Added \(source) → \(drive) to “\(name)”.")
+                return 0
+            case "mode":
+                guard let name = option("--profile"),
+                      let mode = args.compactMap({ SyncMode(rawValue: $0.lowercased()) }).first else {
+                    fputs(usage + "\n", stderr); return 2
+                }
+                var profile = try ProfileStore.find(name)
+                let only = option("--pair")
+                var changed = 0
+                for i in profile.pairs.indices where only == nil || profile.pairs[i].displayName == only {
+                    profile.pairs[i].mode = mode
+                    changed += 1
+                }
+                guard changed > 0 else { throw fail("“\(name)” has no folder pair called “\(only ?? "")”.") }
+                try ProfileStore.save(profile)
+                print("\(changed == 1 ? "1 pair uses" : "\(changed) pairs use") \(mode.label) in “\(profile.name)”.")
                 return 0
             case "pause": try RunStore.pause(); return 0
             case "resume": try RunStore.resume(); return 0

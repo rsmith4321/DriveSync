@@ -80,6 +80,18 @@ struct EngineTests {
         #expect(try String(contentsOf: backup, encoding: .utf8) == "old")
     }
 
+    @Test func everyFolderIsRecreatedOnDriveIncludingEmptyOnes() throws {
+        try seed()
+        try FileManager.default.createDirectory(at: source.appendingPathComponent("2025/Empty Shoot"), withIntermediateDirectories: true)
+        let (profile, pair) = try makePair()
+        let outcome = try Engine.run(pair, profile: profile, mode: .update, approvedDigest: nil, deadline: nil,
+                                     control: { .run }, progress: { _ in })
+        #expect(outcome.state == .complete)
+        var isDir: ObjCBool = false
+        let empty = drive.appendingPathComponent("Archive/Photos/2025/Empty Shoot").path
+        #expect(FileManager.default.fileExists(atPath: empty, isDirectory: &isDir) && isDir.boolValue)
+    }
+
     @Test func mirrorRemovesOnlyTheReviewedFilesIntoReplaced() throws {
         try seed()
         let (profile, pair) = try makePair()
@@ -99,6 +111,41 @@ struct EngineTests {
         #expect(!FileManager.default.fileExists(atPath: remote.appendingPathComponent("2019/deleted.jpg").path))
         let moved = drive.appendingPathComponent(PairRules.backupPath(for: "Archive/Photos")).appendingPathComponent("2019/deleted.jpg")
         #expect(FileManager.default.fileExists(atPath: moved.path))
+    }
+
+    @Test func mirrorModeRunsUnattendedAndMovesRemovalsToReplaced() throws {
+        try seed()
+        var (profile, pair) = try makePair()
+        pair.mode = .mirror
+        profile.pairs = [pair]
+        let outcome = try Engine.run(pair, profile: profile, mode: pair.mode, approvedDigest: nil, deadline: nil,
+                                     control: { .run }, progress: { _ in })
+        #expect(outcome.state == .complete)
+        #expect(outcome.removedFiles == 1)
+        let remote = drive.appendingPathComponent("Archive/Photos")
+        #expect(!FileManager.default.fileExists(atPath: remote.appendingPathComponent("2019/deleted.jpg").path))
+        #expect(FileManager.default.fileExists(atPath: remote.appendingPathComponent("2020/new.jpg").path))
+        let moved = drive.appendingPathComponent(PairRules.backupPath(for: "Archive/Photos")).appendingPathComponent("2019/deleted.jpg")
+        #expect(FileManager.default.fileExists(atPath: moved.path))
+    }
+
+    @Test func unattendedMirrorHoldsBackRemovalsWhenTheSourceLooksEmpty() throws {
+        try write("a", "2019/a.jpg", in: drive.appendingPathComponent("Archive/Photos"))
+        var (profile, pair) = try makePair()
+        pair.mode = .mirror
+        profile.pairs = [pair]
+        let outcome = try Engine.run(pair, profile: profile, mode: .mirror, approvedDigest: nil, deadline: nil,
+                                     control: { .run }, progress: { _ in })
+        #expect(outcome.state == .failed)
+        #expect(outcome.removedFiles == 0)
+        #expect(outcome.message?.contains("nothing was removed") == true)
+        #expect(FileManager.default.fileExists(atPath: drive.appendingPathComponent("Archive/Photos/2019/a.jpg").path))
+    }
+
+    @Test func pairsSavedBeforeModesExistedLoadAsUpdate() throws {
+        let json = #"{"id":"\#(UUID().uuidString)","name":"","source":"/x","remote":"r","destination":"d","includeSubfolders":[],"filters":[]}"#
+        let pair = try JSONDecoder().decode(FolderPair.self, from: Data(json.utf8))
+        #expect(pair.mode == .update)
     }
 
     @Test func mirrorIsBlockedWhenTheLocalFolderLooksEmpty() throws {

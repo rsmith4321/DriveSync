@@ -84,7 +84,8 @@ public enum RunStore {
             }
         }
         let pairs = profile.pairs.map {
-            PairReport(id: $0.id, name: $0.displayName, source: $0.source, destination: "\($0.remote):\($0.destination)")
+            PairReport(id: $0.id, name: $0.displayName, source: $0.source, destination: "\($0.remote):\($0.destination)",
+                       mode: mode == .mirror ? .mirror : $0.mode)
         }
         let report = RunReport(id: UUID(), profileID: profile.id, profileName: profile.name, mode: mode, trigger: trigger,
                                startedAt: Date(), finishedAt: nil, state: .pending, message: nil, resumeAt: nil, pairs: pairs)
@@ -244,7 +245,7 @@ public enum RunStore {
             let baseBytes = job.report.pairs[index].uploadedBytes
             let outcome: PairOutcome
             do {
-                outcome = try Engine.run(pair, profile: job.profile, mode: job.mode,
+                outcome = try Engine.run(pair, profile: job.profile, mode: job.mode == .mirror ? .mirror : pair.mode,
                                          approvedDigest: job.approvals[pair.id.uuidString], deadline: deadline,
                                          control: control) { progress in
                     job.report.pairs[index].progress = progress
@@ -298,7 +299,7 @@ public enum RunStore {
         }
 
         if job.report.state == .quota {
-            if job.mode == .update {
+            if job.approvals.isEmpty {
                 job.report.resumeAt = Date().addingTimeInterval(quotaRetryDelay)
                 job.report.message = "Google's daily upload limit (750 GB) was reached. DriveSync continues by itself."
                 for i in job.report.pairs.indices where job.report.pairs[i].state != .complete {

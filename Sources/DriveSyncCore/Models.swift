@@ -1,10 +1,17 @@
 import Foundation
 
 /// Update uploads new and changed files and never deletes on Drive.
-/// Mirror also removes Drive files that are gone from the Mac, but only the
-/// exact list the person reviewed, and those files move to `_Replaced`.
+/// Mirror also makes Drive match the Mac: files gone from the Mac are moved
+/// out of the Drive folder into `_Replaced`, never deleted outright.
 public enum SyncMode: String, Codable, Sendable, CaseIterable {
     case update, mirror
+
+    public var label: String {
+        switch self {
+        case .update: "Update"
+        case .mirror: "Mirror"
+        }
+    }
 }
 
 public struct SourceIdentity: Codable, Hashable, Sendable {
@@ -28,10 +35,12 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
     /// Extra rclone filter rules, each starting with "+ " or "- ".
     public var filters: [String]
     public var sourceIdentity: SourceIdentity?
+    /// Update (never deletes on Drive) or Mirror (Drive matches the Mac).
+    public var mode: SyncMode
 
     public init(id: UUID = UUID(), name: String = "", source: String = "", remote: String = "",
                 destination: String = "", includeSubfolders: [String] = [], filters: [String] = [],
-                sourceIdentity: SourceIdentity? = nil) {
+                sourceIdentity: SourceIdentity? = nil, mode: SyncMode = .update) {
         self.id = id
         self.name = name
         self.source = source
@@ -40,6 +49,24 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
         self.includeSubfolders = includeSubfolders
         self.filters = filters
         self.sourceIdentity = sourceIdentity
+        self.mode = mode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, source, remote, destination, includeSubfolders, filters, sourceIdentity, mode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        source = try c.decode(String.self, forKey: .source)
+        remote = try c.decode(String.self, forKey: .remote)
+        destination = try c.decode(String.self, forKey: .destination)
+        includeSubfolders = try c.decodeIfPresent([String].self, forKey: .includeSubfolders) ?? []
+        filters = try c.decodeIfPresent([String].self, forKey: .filters) ?? []
+        sourceIdentity = try c.decodeIfPresent(SourceIdentity.self, forKey: .sourceIdentity)
+        mode = try c.decodeIfPresent(SyncMode.self, forKey: .mode) ?? .update
     }
 
     public var displayName: String {
@@ -172,6 +199,7 @@ public struct PairReport: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     public var source: String
     public var destination: String
+    public var mode: SyncMode?
     public var state: RunState = .pending
     public var message: String?
     public var uploadedFiles: Int64 = 0

@@ -1,3 +1,4 @@
+import AppKit
 import DriveSyncCore
 import SwiftUI
 
@@ -5,48 +6,32 @@ struct ProfileView: View {
     @Environment(AppModel.self) private var model
     let profile: Profile
 
-    @State private var name = ""
     @State private var editingPair: FolderPair?
     @State private var selectedPair: UUID?
     @State private var showSchedule = false
     @State private var mirrorReview: MirrorReview?
-    @State private var confirmDelete = false
+    @State private var confirmMirror: FolderPair?
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             if let live = model.liveReport(for: profile.id) {
                 LiveProgressCard(report: live, compact: true)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
+                    .padding([.horizontal, .top], 16)
             }
-            Divider()
             if profile.pairs.isEmpty {
-                ContentUnavailableView {
-                    Label("Add a folder pair", systemImage: "folder.badge.plus")
-                } description: {
-                    Text("Pick a folder on your Mac and a folder in Google Drive. DriveSync uploads what's new and changed, and never deletes on Drive unless you choose Mirror and approve the list.")
-                } actions: {
-                    Button("Add Folder Pair…") { editingPair = newPair() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.connections.isEmpty)
-                    if model.connections.isEmpty {
-                        Button("Connect Google Drive First") { model.selection = .connections }
-                    }
-                }
+                emptyState
             } else {
-                pairsList
+                pairsSection
                 Divider()
                 compareArea
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .navigationTitle(profile.name)
+        .navigationTitle(Binding(get: { profile.name }, set: { model.rename(profile, to: $0) }))
         .navigationSubtitle(scheduleSummary)
         .toolbar { toolbar }
         .onAppear {
-            name = profile.name
             if selectedPair == nil { selectedPair = profile.pairs.first?.id }
         }
         .sheet(item: $editingPair) { pair in
@@ -55,78 +40,99 @@ struct ProfileView: View {
         .sheet(isPresented: $showSchedule) {
             ScheduleEditor(profile: profile)
         }
+        .confirmationDialog("Use Mirror for “\(confirmMirror?.displayName ?? "")”?",
+                            isPresented: Binding(get: { confirmMirror != nil }, set: { if !$0 { confirmMirror = nil } })) {
+            Button("Use Mirror") {
+                if let pair = confirmMirror { setMode(.mirror, for: pair) }
+            }
+        } message: {
+            Text("From the next backup, files you delete from this folder on your Mac are also removed from “\(confirmMirror?.destination ?? "")” in Drive. They move to “\(PairRules.reserved)” in Drive rather than being deleted. A run that would remove more than \(Engine.unattendedRemovalLimit.formatted()) files waits for you to review the list.")
+        }
         .sheet(item: $mirrorReview) { review in
             MirrorReviewSheet(review: review) {
                 model.start(profile, mode: .mirror, onlyPair: review.pair.id, approvals: [review.pair.id: review.result.removalDigest])
             }
         }
-        .confirmationDialog("Delete “\(profile.name)”?", isPresented: $confirmDelete) {
-            Button("Delete Backup", role: .destructive) { model.delete(profile) }
-        } message: {
-            Text("This removes the backup settings and its schedule. Nothing is deleted from your Mac or Google Drive.")
-        }
+    }
+
+    private func requestMode(_ mode: SyncMode, for pair: FolderPair) {
+        guard mode != pair.mode else { return }
+        if mode == .mirror { confirmMirror = pair } else { setMode(.update, for: pair) }
+    }
+
+    private func setMode(_ mode: SyncMode, for pair: FolderPair) {
+        var copy = profile
+        guard let index = copy.pairs.firstIndex(where: { $0.id == pair.id }) else { return }
+        copy.pairs[index].mode = mode
+        model.save(copy)
+    }
+
+    private var backUpHelp: String {
+        let modes = Set(profile.pairs.map(\.mode))
+        if modes == [.update] { return "Upload new and changed files now. Never removes anything from Drive." }
+        if modes == [.mirror] { return "Make Drive match your Mac now. Removed files move to \(PairRules.reserved)." }
+        return "Run each folder pair now in its own mode (Update or Mirror)."
     }
 
     private var scheduleSummary: String {
         guard profile.schedule.enabled else { return "Runs when you start it" }
-        let window = profile.schedule.windowHours.map { "for up to \(Int($0)) hours" } ?? "until done"
-        return "Every night at \(profile.schedule.timeText), \(window)"
+        let window = profile.schedule.windowHours.map { "up to \(Int($0)) hours" } ?? "until done"
+        return "Nightly at \(profile.schedule.timeText), \(window)"
     }
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            TextField("Backup name", text: $name)
-                .textFieldStyle(.plain)
-                .font(.title2.weight(.semibold))
-                .onSubmit(rename)
-                .frame(maxWidth: 360)
-            Spacer()
-            Button {
-                showSchedule = true
-            } label: {
-                Label(scheduleSummary, systemImage: profile.schedule.enabled ? "moon.stars.fill" : "moon.stars")
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label("Add a Folder Pair", systemImage: "folder.badge.plus")
+        } description: {
+            Text("Choose a folder on your Mac and a folder in Google Drive. DriveSync copies everything inside it, keeps the folder structure, and never deletes on Drive unless you run Mirror and approve the list.")
+        } actions: {
+            if model.connections.isEmpty {
+                Button("Connect Google Drive…") { model.selection = .connections }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button("Add Folder Pair…") { editingPair = newPair() }
+                    .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.link)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-    }
-
-    private func rename() {
-        guard name != profile.name else { return }
-        var copy = profile
-        copy.name = name
-        if !model.save(copy) { name = profile.name }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItemGroup {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                showSchedule = true
+            } label: {
+                Label("Schedule", systemImage: profile.schedule.enabled ? "moon.fill" : "moon")
+            }
+            .help(profile.schedule.enabled ? scheduleSummary : "Set up a nightly backup")
+
             Button {
                 model.compareAll(profile)
             } label: {
-                Label("Compare", systemImage: "rectangle.split.2x1")
+                Label("Compare", systemImage: "arrow.left.arrow.right.square")
             }
-            .help("See what will upload, without changing anything")
+            .help("See what would upload, without changing anything")
             .disabled(profile.pairs.isEmpty || model.isComparing(profile))
 
             Button {
                 model.start(profile)
             } label: {
-                Label("Update", systemImage: "icloud.and.arrow.up")
+                Label("Back Up Now", systemImage: "icloud.and.arrow.up")
             }
-            .help("Upload new and changed files. Never deletes on Drive.")
+            .help(backUpHelp)
             .disabled(profile.pairs.isEmpty || model.isRunning)
 
             Menu {
-                Button("Schedule…") { showSchedule = true }
                 Button("Add Folder Pair…") { editingPair = newPair() }
                     .disabled(model.connections.isEmpty)
+                Button("Schedule…") { showSchedule = true }
                 Divider()
-                Button("Delete Backup…", role: .destructive) { confirmDelete = true }
+                Button("Delete Backup…", role: .destructive) { model.confirmDelete = profile }
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
             }
+            .help("More actions")
         }
     }
 
@@ -136,46 +142,55 @@ struct ProfileView: View {
 
     // MARK: Pairs
 
-    private var pairsList: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var pairsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Folder pairs").font(.headline)
+                Text("Folder Pairs").font(.headline)
                 Spacer()
                 Button {
                     editingPair = newPair()
                 } label: {
-                    Label("Add Folder Pair", systemImage: "plus")
+                    Label("Add", systemImage: "plus")
                 }
-                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .disabled(model.connections.isEmpty)
             }
-            ForEach(profile.pairs) { pair in
-                PairRow(pair: pair, report: model.liveReport(for: profile.id)?.pairs.first { $0.id == pair.id },
-                        compare: model.compares[pair.id], selected: selectedPair == pair.id)
-                    .contentShape(Rectangle())
-                    .onTapGesture { selectedPair = pair.id }
-                    .contextMenu { pairMenu(pair) }
-                    .overlay(alignment: .trailing) {
-                        Menu {
-                            pairMenu(pair)
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .padding(.trailing, 10)
-                    }
+            .padding(.horizontal, 16)
+
+            List(selection: $selectedPair) {
+                ForEach(profile.pairs) { pair in
+                    PairRow(pair: pair,
+                            report: model.liveReport(for: profile.id)?.pairs.first { $0.id == pair.id },
+                            compare: model.compares[pair.id],
+                            onMode: { requestMode($0, for: pair) })
+                        .tag(pair.id)
+                }
+            }
+            .listStyle(.inset)
+            .alternatingRowBackgrounds(.disabled)
+            .scrollContentBackground(.hidden)
+            .frame(height: CGFloat(min(profile.pairs.count, 4)) * 62 + 12)
+            .contextMenu(forSelectionType: UUID.self) { ids in
+                if let id = ids.first, let pair = profile.pairs.first(where: { $0.id == id }) {
+                    pairMenu(pair)
+                }
+            } primaryAction: { ids in
+                if let id = ids.first { editingPair = profile.pairs.first { $0.id == id } }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder
     private func pairMenu(_ pair: FolderPair) -> some View {
         Button("Compare") { selectedPair = pair.id; model.compare(pair, in: profile) }
-        Button("Update This Pair") { model.start(profile, onlyPair: pair.id) }
+        Button("Back Up This Pair Now") { model.start(profile, onlyPair: pair.id) }
             .disabled(model.isRunning)
+        Picker("Mode", selection: Binding(get: { pair.mode }, set: { requestMode($0, for: pair) })) {
+            ForEach(SyncMode.allCases, id: \.self) { Text($0.label).tag($0) }
+        }
+        Divider()
         Button("Edit…") { editingPair = pair }
         Button("Show in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: pair.source) }
         Divider()
@@ -195,25 +210,28 @@ struct ProfileView: View {
             switch model.compares[pair.id] {
             case .none:
                 ContentUnavailableView {
-                    Label("Compare “\(pair.displayName)”", systemImage: "rectangle.split.2x1")
+                    Label("Compare “\(pair.displayName)”", systemImage: "arrow.left.arrow.right.square")
                 } description: {
-                    Text("Compare lists what is new, changed, the same, and only on Drive. It uploads nothing.")
+                    Text("See what's new, changed, the same, and only on Drive before anything uploads.")
                 } actions: {
                     Button("Compare") { model.compare(pair, in: profile) }
+                        .buttonStyle(.borderedProminent)
                 }
             case .running(let progress):
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     ProgressView()
-                    Text("Comparing “\(pair.displayName)”…").font(.headline)
-                    Text("Checked \(Format.count(progress.checks)) files, listed \(Format.count(progress.listed))")
+                        .controlSize(.large)
+                    Text("Comparing “\(pair.displayName)”…")
+                        .font(.headline)
+                    Text("Listed \(Format.count(progress.listed)) items · checked \(Format.count(progress.checks))")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                        .contentTransition(.numericText())
                     Button("Stop") { model.cancelCompare(pair.id) }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let message):
                 ContentUnavailableView {
-                    Label("Compare didn't finish", systemImage: "exclamationmark.triangle")
+                    Label("Compare Didn't Finish", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(message)
                 } actions: {
@@ -223,9 +241,26 @@ struct ProfileView: View {
                 CompareView(pair: pair, result: result,
                             onMirror: { mirrorReview = MirrorReview(pair: pair, result: result) },
                             onUpdate: { model.start(profile, onlyPair: pair.id) },
+                            onCompare: { model.compare(pair, in: profile) },
                             running: model.isRunning)
             }
         }
+    }
+}
+
+/// An icon on a tinted rounded tile, like the endpoints in System Settings.
+struct IconTile: View {
+    let symbol: String
+    let tint: Color
+    var size: CGFloat = 30
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 
@@ -233,41 +268,49 @@ struct PairRow: View {
     let pair: FolderPair
     let report: PairReport?
     let compare: CompareState?
-    let selected: Bool
+    let onMode: (SyncMode) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            endpoint(icon: "folder.fill", tint: .blue, title: pair.displayName, detail: pair.source)
-            Image(systemName: "arrow.right")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.secondary)
-            endpoint(icon: "icloud.fill", tint: .teal, title: pair.destination.split(separator: "/").last.map(String.init) ?? pair.destination,
-                     detail: "\(pair.remote): \(pair.destination)")
+            endpoint(tile: IconTile(symbol: "folder.fill", tint: .blue), title: pair.displayName,
+                     detail: (pair.source as NSString).abbreviatingWithTildeInPath)
+            Image(systemName: pair.mode == .mirror ? "equal" : "arrow.right")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(pair.mode == .mirror ? AnyShapeStyle(.red) : AnyShapeStyle(.tertiary))
+                .frame(width: 18)
+                .accessibilityLabel(pair.mode == .mirror ? "mirrors to" : "uploads to")
+            endpoint(tile: IconTile(symbol: "icloud.fill", tint: .teal),
+                     title: pair.destination.split(separator: "/").last.map(String.init) ?? pair.destination,
+                     detail: "\(pair.remote) · \(pair.destination)")
             Spacer(minLength: 8)
             status
-                .padding(.trailing, 36)
+            Picker("Mode", selection: Binding(get: { pair.mode }, set: onMode)) {
+                ForEach(SyncMode.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .help(pair.mode.explanation)
         }
-        .padding(10)
-        .background(selected ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 8))
+        .padding(.vertical, 6)
     }
 
-    private func endpoint(icon: String, tint: Color, title: String, detail: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).foregroundStyle(tint).font(.title3)
+    private func endpoint(tile: IconTile, title: String, detail: String) -> some View {
+        HStack(spacing: 9) {
+            tile
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).fontWeight(.medium).lineLimit(1)
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
         }
-        .frame(minWidth: 180, maxWidth: 320, alignment: .leading)
+        .frame(minWidth: 150, idealWidth: 240, maxWidth: 260, alignment: .leading)
     }
 
     @ViewBuilder
     private var status: some View {
         if let report, report.state.isActive {
             if let p = report.progress, p.totalBytes > 0 {
-                ProgressView(value: p.fraction ?? 0).frame(width: 90)
+                ProgressView(value: p.fraction ?? 0).frame(width: 100)
             } else {
                 Text(report.state.label).foregroundStyle(.secondary)
             }
@@ -275,12 +318,26 @@ struct PairRow: View {
             ProgressView().controlSize(.small)
         } else if case .done(let result) = compare {
             let upload = result.tallies.upload
-            if upload.files == 0 {
-                Label("Up to date", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            if upload.files == 0 && (pair.mode == .update || result.removals.isEmpty) {
+                Label("Up to date", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
             } else {
-                Text("\(Format.count(upload.files)) to upload · \(Format.bytes(upload.bytes))")
-                    .foregroundStyle(.secondary).monospacedDigit()
+                VStack(alignment: .trailing, spacing: 1) {
+                    if upload.files > 0 {
+                        Text("\(Format.count(upload.files)) to upload · \(Format.bytes(upload.bytes))")
+                    }
+                    if pair.mode == .mirror && !result.removals.isEmpty {
+                        Text("\(Format.count(Int64(result.removals.count))) to remove")
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
             }
+        } else if !pair.includeSubfolders.isEmpty {
+            Text("\(pair.includeSubfolders.count) subfolders selected")
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
     }
 }

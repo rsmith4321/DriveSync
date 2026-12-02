@@ -70,13 +70,20 @@ struct ReportDetail: View {
                         HStack {
                             Image(systemName: symbol(pair.state)).foregroundStyle(color(pair.state))
                             Text(pair.name).fontWeight(.medium)
+                            if let mode = pair.mode {
+                                Text(mode.label)
+                                    .font(.caption.weight(.medium))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(.quaternary, in: Capsule())
+                            }
                             Text(pair.destination).font(.caption).foregroundStyle(.secondary)
                             Spacer()
                             Text("\(Format.count(pair.uploadedFiles)) files · \(Format.bytes(pair.uploadedBytes))")
                                 .monospacedDigit().foregroundStyle(.secondary)
                         }
                         if pair.removedFiles > 0 {
-                            Text("\(Format.count(pair.removedFiles)) files moved to _Replaced (Mirror)").font(.callout)
+                            Text("\(Format.count(pair.removedFiles)) files gone from the Mac moved to \(PairRules.reserved) in Drive").font(.callout)
                         }
                         if let left = pair.remainingBytes, left > 0 {
                             Text("Still to upload: \(Format.count(pair.remainingFiles ?? 0)) files (\(Format.bytes(left)))").font(.callout)
@@ -106,7 +113,7 @@ struct ReportDetail: View {
         case .retry: parts.append("continued after Google's limit")
         case .manual: break
         }
-        if report.mode == .mirror { parts.append("Mirror") }
+        if report.mode == .mirror || report.pairs.contains(where: { $0.mode == .mirror }) { parts.append("Mirror") }
         return parts.joined(separator: " · ")
     }
 

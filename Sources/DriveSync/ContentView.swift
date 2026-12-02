@@ -13,37 +13,45 @@ struct ContentView: View {
                         ProfileSidebarRow(profile: profile)
                             .tag(SidebarItem.profile(profile.id))
                             .contextMenu {
-                                Button("Delete Backup…", role: .destructive) { model.delete(profile) }
+                                Button("Delete Backup…", role: .destructive) { model.confirmDelete = profile }
                             }
                     }
+                }
+                Section("Library") {
+                    Label {
+                        Text("Activity")
+                    } icon: {
+                        Image(systemName: "chart.bar.xaxis")
+                    }
+                    .badge(model.isRunning ? Text("Live") : nil)
+                    .tag(SidebarItem.activity)
+                    Label("Reports", systemImage: "list.bullet.clipboard").tag(SidebarItem.reports)
+                    Label("Connections", systemImage: "person.crop.circle.badge.checkmark").tag(SidebarItem.connections)
+                }
+            }
+            .listStyle(.sidebar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack {
                     Button {
                         model.newProfile()
                     } label: {
                         Label("New Backup", systemImage: "plus")
                     }
                     .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
+                    .help("Create a backup (⌘N)")
+                    Spacer()
                 }
-                Section("DriveSync") {
-                    Label {
-                        Text("Activity")
-                    } icon: {
-                        Image(systemName: model.isRunning ? "arrow.triangle.2.circlepath" : "waveform.path.ecg")
-                    }
-                    .badge(model.isRunning ? Text("Live") : nil)
-                    .tag(SidebarItem.activity)
-                    Label("Reports", systemImage: "doc.text.magnifyingglass").tag(SidebarItem.reports)
-                    Label("Connections", systemImage: "link.icloud").tag(SidebarItem.connections)
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
-            .navigationSplitViewColumnWidth(min: 210, ideal: 240)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
         } detail: {
             switch model.selection {
             case .profile(let id):
                 if let profile = model.profile(id) {
                     ProfileView(profile: profile).id(id)
                 } else {
-                    ContentUnavailableView("Choose a backup", systemImage: "externaldrive.badge.icloud")
+                    ContentUnavailableView("Choose a Backup", systemImage: "externaldrive.badge.icloud")
                 }
             case .activity:
                 ActivityView()
@@ -52,6 +60,14 @@ struct ContentView: View {
             case .connections, .none:
                 ConnectionsView()
             }
+        }
+        .confirmationDialog("Delete “\(model.confirmDelete?.name ?? "")”?",
+                            isPresented: Binding(get: { model.confirmDelete != nil }, set: { if !$0 { model.confirmDelete = nil } })) {
+            Button("Delete Backup", role: .destructive) {
+                if let profile = model.confirmDelete { model.delete(profile) }
+            }
+        } message: {
+            Text("This removes the backup's settings and schedule. Nothing is deleted from your Mac or Google Drive.")
         }
     }
 }
@@ -64,21 +80,43 @@ struct ProfileSidebarRow: View {
         Label {
             VStack(alignment: .leading, spacing: 1) {
                 Text(profile.name)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         } icon: {
-            Image(systemName: "externaldrive.badge.icloud")
+            Image(systemName: icon)
+                .foregroundStyle(iconColor)
+        }
+    }
+
+    private var live: RunReport? { model.liveReport(for: profile.id) }
+
+    private var icon: String {
+        switch live?.state {
+        case .running, .pending: "arrow.triangle.2.circlepath.icloud.fill"
+        case .paused, .quota: "pause.circle.fill"
+        default: profile.schedule.enabled ? "moon.circle.fill" : "externaldrive.fill.badge.icloud"
+        }
+    }
+
+    private var iconColor: Color {
+        switch live?.state {
+        case .running, .pending: .accentColor
+        case .paused, .quota: .orange
+        default: .secondary
         }
     }
 
     private var subtitle: String {
-        if let live = model.liveReport(for: profile.id) {
+        if let live {
             if let p = live.liveProgress, p.totalBytes > 0, live.state == .running {
-                return "Uploading \(Int((p.fraction ?? 0) * 100))%"
+                return "Uploading · \(Int((p.fraction ?? 0) * 100))%"
             }
             return live.state.label
         }
         if profile.schedule.enabled { return "Nightly at \(profile.schedule.timeText)" }
-        return profile.pairs.isEmpty ? "No folders yet" : "\(profile.pairs.count) folder pair\(profile.pairs.count == 1 ? "" : "s")"
+        if profile.pairs.isEmpty { return "No folders yet" }
+        return profile.pairs.count == 1 ? "1 folder pair" : "\(profile.pairs.count) folder pairs"
     }
 }

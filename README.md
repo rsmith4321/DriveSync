@@ -6,17 +6,21 @@ with the app closed. Uploads use [rclone](https://rclone.org), which ships insid
 
 - **Compare** sorts every file into New, Changed, Same or Only on Drive, in a tree you can open folder
   by folder. It uploads nothing.
-- **Update** uploads new and changed files and never deletes anything on Drive. When a changed file
-  replaces the Drive copy, the old copy moves to `_Replaced/<date>/` next to the backup folder.
-- **Mirror** also removes Drive files that are gone from the Mac, but only after you review the exact
-  list, and only those files. They move to `_Replaced` too, so nothing is permanently deleted.
+- **Update or Mirror**, switched per folder pair (like FreeFileSync's sync variants):
+  - **Update** uploads new and changed files and never deletes anything on Drive. When a changed
+    file replaces the Drive copy, the old copy moves to `_Replaced/<date>/` next to the backup folder.
+  - **Mirror** makes Drive match the Mac: files you delete on the Mac are moved out of the Drive
+    folder into `_Replaced` too, so nothing is deleted outright. It runs on its own (nightly, Back Up
+    Now, command line) as long as a run removes 1,000 files or fewer; above that, or when the Mac
+    folder looks empty, it uploads but removes nothing until you review the list in Compare.
 - **Nightly schedule** (a launchd agent), with a time limit or "run until done", keep-awake, and
   pause on battery or when the Mac is hot. It also runs after a night the Mac slept through.
 - **Google's 750 GB daily upload limit** is detected; the backup pauses and continues by itself.
 - **Reports** for every run (kept 90 days): what uploaded, errors in plain words, and what is left.
 - **Menu bar** progress, pause, resume and stop. Closing the window or quitting doesn't stop an upload.
 - **Command line** for scripts, e.g. to run after another backup job:
-  `drivesync run --profile "Photo Archive"` (install it from the Schedule window).
+  `drivesync run --profile "Photo Archive"` (install it from Settings), and
+  `drivesync mode --profile "Photo Archive" mirror` to switch modes.
 
 ## Sign-in: your own Google client
 

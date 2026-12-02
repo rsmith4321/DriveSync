@@ -24,22 +24,49 @@ struct PairEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            header
+            Divider()
             Form {
-                Section {
-                    HStack(alignment: .top, spacing: 16) {
-                        localSide
-                        Image(systemName: "arrow.right")
-                            .font(.title2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 34)
-                        driveSide
+                Section("Folders") {
+                    LabeledContent("On this Mac") {
+                        HStack {
+                            Text(pair.source.isEmpty ? "No folder chosen" : (pair.source as NSString).abbreviatingWithTildeInPath)
+                                .foregroundStyle(pair.source.isEmpty ? .secondary : .primary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Button(pair.source.isEmpty ? "Choose…" : "Change…") { chooseFolder() }
+                        }
                     }
-                    .padding(.vertical, 4)
+                    Picker("Google account", selection: $pair.remote) {
+                        ForEach(model.connections) { c in Text(c.name).tag(c.name) }
+                    }
+                    LabeledContent("Folder in Drive") {
+                        HStack {
+                            TextField("Folder in Drive", text: $pair.destination, prompt: Text("Backups/Photos"))
+                                .labelsHidden()
+                            Button("Browse…") { browsing = true }
+                                .disabled(pair.remote.isEmpty)
+                        }
+                    }
+                    TextField("Name", text: $pair.name,
+                              prompt: Text(pair.source.isEmpty ? "Photos" : URL(fileURLWithPath: pair.source).lastPathComponent))
                 }
 
-                Section("Name") {
-                    TextField("Name", text: $pair.name, prompt: Text(pair.source.isEmpty ? "Photos" : URL(fileURLWithPath: pair.source).lastPathComponent))
-                        .labelsHidden()
+                Section {
+                    Picker("Mode", selection: $pair.mode) {
+                        ForEach(SyncMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Label {
+                        Text(pair.mode.explanation)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: pair.mode == .mirror ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
+                            .foregroundStyle(pair.mode == .mirror ? .orange : .green)
+                    }
+                    .font(.callout)
+                } header: {
+                    Text("Sync Mode")
                 }
 
                 if !subfolders.isEmpty {
@@ -59,32 +86,44 @@ struct PairEditor: View {
                                     }
                                 }
                             }
-                            .frame(maxHeight: 150)
+                            .frame(maxHeight: 140)
                             HStack {
                                 Button("Select All") { pair.includeSubfolders = subfolders }
                                 Button("Select None") { pair.includeSubfolders = [] }
                             }
-                            .buttonStyle(.link)
+                            .controlSize(.small)
                         }
                     } header: {
                         Text("Subfolders")
                     } footer: {
-                        Text("New subfolders aren't included until you tick them.").foregroundStyle(.secondary)
+                        Text(limitSubfolders
+                             ? "New subfolders aren't included until you tick them."
+                             : "Everything inside the folder is backed up, including every subfolder and empty folders.")
+                            .foregroundStyle(.secondary)
                     }
                 }
 
                 Section {
                     TextEditor(text: $filtersText)
                         .font(.system(.body, design: .monospaced))
-                        .frame(height: 70)
+                        .frame(height: 56)
+                        .accessibilityLabel("Extra filter rules")
                 } header: {
-                    Text("Extra filters (optional)")
+                    Text("Extra Filters")
                 } footer: {
-                    Text("One rule per line, like “- *.tmp” to skip or “+ *.jpg” to include. DriveSync always skips .DS_Store, ._ files, Icon files and macOS system folders.")
+                    Text("Optional. One rule per line, like “- *.tmp” to skip or “+ *.jpg” to include. .DS_Store, ._ files, Icon files and macOS system folders are always skipped.")
                         .foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)
+            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+                guard let provider = providers.first else { return false }
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url, (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return }
+                    DispatchQueue.main.async { setSource(url) }
+                }
+                return true
+            }
 
             Divider()
             HStack {
@@ -96,10 +135,11 @@ struct PairEditor: View {
             }
             .padding(16)
         }
-        .frame(width: 720, height: 600)
+        .frame(width: 640, height: 680)
         .onAppear {
             filtersText = pair.filters.joined(separator: "\n")
             limitSubfolders = !pair.includeSubfolders.isEmpty
+            if pair.remote.isEmpty { pair.remote = model.connections.first?.name ?? "" }
             loadSubfolders()
         }
         .sheet(isPresented: $browsing) {
@@ -109,57 +149,39 @@ struct PairEditor: View {
         }
     }
 
-    private var localSide: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("On this Mac", systemImage: "laptopcomputer").font(.headline)
-            VStack(spacing: 8) {
-                Image(systemName: pair.source.isEmpty ? "folder.badge.plus" : "folder.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(.blue)
-                Text(pair.source.isEmpty ? "Drop a folder here" : pair.source)
-                    .font(.callout)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                    .truncationMode(.middle)
-                Button(pair.source.isEmpty ? "Choose Folder…" : "Change…") { chooseFolder() }
+    /// The pair at a glance: Mac folder, mode, Drive folder. Also a drop target for a folder.
+    private var header: some View {
+        HStack(spacing: 14) {
+            endpoint(IconTile(symbol: pair.source.isEmpty ? "folder.badge.plus" : "folder.fill", tint: .blue, size: 40),
+                     title: pair.source.isEmpty ? "Choose or drop a folder" : URL(fileURLWithPath: pair.source).lastPathComponent,
+                     detail: "On this Mac")
+            VStack(spacing: 2) {
+                Image(systemName: pair.mode.symbol)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(pair.mode == .mirror ? .red : .secondary)
+                Text(pair.mode.label).font(.caption).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, minHeight: 130)
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 10).fill(dropTargeted ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.07)))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: pair.source.isEmpty ? [5] : [])).foregroundStyle(.tertiary))
-            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-                guard let provider = providers.first else { return false }
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url, url.hasDirectoryPath || (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return }
-                    DispatchQueue.main.async { setSource(url) }
-                }
-                return true
-            }
+            .frame(width: 60)
+            endpoint(IconTile(symbol: "icloud.fill", tint: .teal, size: 40),
+                     title: pair.destination.isEmpty ? "Choose a Drive folder" : (pair.destination.split(separator: "/").last.map(String.init) ?? pair.destination),
+                     detail: pair.remote.isEmpty ? "Google Drive" : "Google Drive · \(pair.remote)")
         }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 18)
         .frame(maxWidth: .infinity)
+        .background(dropTargeted ? Color.accentColor.opacity(0.12) : Color.clear)
+        .navigationTitle(isNew ? "Add Folder Pair" : "Edit Folder Pair")
     }
 
-    private var driveSide: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Google Drive", systemImage: "icloud").font(.headline)
-            VStack(spacing: 8) {
-                Picker("Connection", selection: $pair.remote) {
-                    ForEach(model.connections) { c in Text(c.name).tag(c.name) }
-                }
-                .labelsHidden()
-                Image(systemName: pair.destination.isEmpty ? "icloud.and.arrow.up" : "icloud.fill")
-                    .font(.system(size: 26))
-                    .foregroundStyle(.teal)
-                TextField("Folder in Drive", text: $pair.destination, prompt: Text("Photo Archive/All Pictures"))
-                    .multilineTextAlignment(.center)
-                Button("Browse Drive…") { browsing = true }
-                    .disabled(pair.remote.isEmpty)
+    private func endpoint(_ tile: IconTile, title: String, detail: String) -> some View {
+        HStack(spacing: 10) {
+            tile
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            .frame(maxWidth: .infinity, minHeight: 130)
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.07)))
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func chooseFolder() {
@@ -222,6 +244,7 @@ struct DriveBrowser: View {
     @State private var error: String?
     @State private var newFolderName = ""
     @State private var showNewFolder = false
+    @State private var selected: String?
 
     init(remote: String, initialPath: String, onChoose: @escaping (String) -> Void) {
         self.remote = remote
@@ -259,30 +282,36 @@ struct DriveBrowser: View {
                 } else if folders.isEmpty {
                     ContentUnavailableView("No folders here", systemImage: "folder", description: Text("Choose this folder, or make a new one."))
                 } else {
-                    List(folders) { folder in
-                        Label(folder.name, systemImage: "folder.fill")
-                            .contentShape(Rectangle())
-                            .onTapGesture(count: 2) { path = folder.path }
-                            .contextMenu { Button("Open") { path = folder.path } }
+                    List(folders, id: \.path, selection: $selected) { folder in
+                        Label {
+                            Text(folder.name)
+                        } icon: {
+                            Image(systemName: "folder.fill").foregroundStyle(.blue)
+                        }
+                    }
+                    .contextMenu(forSelectionType: String.self) { items in
+                        if let item = items.first { Button("Open") { path = item } }
+                    } primaryAction: { items in
+                        if let item = items.first { path = item }
                     }
                 }
             }
             Divider()
             HStack {
-                Text("Double-click a folder to open it.").font(.callout).foregroundStyle(.secondary)
+                Text("Double-click to open a folder.").font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Choose “\(path.isEmpty ? "My Drive" : (path.split(separator: "/").last.map(String.init) ?? path))”") {
-                    onChoose(path)
+                Button("Choose “\(leaf(choice))”") {
+                    onChoose(choice)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(path.isEmpty)
+                .disabled(choice.isEmpty)
             }
             .padding(12)
         }
         .frame(width: 560, height: 460)
-        .task(id: path) { await load() }
+        .task(id: path) { selected = nil; await load() }
         .onAppear {
             // Open the current destination's parent if it exists.
             if !initial.isEmpty { path = parent(initial) }
@@ -304,6 +333,13 @@ struct DriveBrowser: View {
             }
         }
         .lineLimit(1)
+    }
+
+    /// The highlighted folder, or the open one when nothing is highlighted.
+    private var choice: String { selected ?? path }
+
+    private func leaf(_ value: String) -> String {
+        value.isEmpty ? "My Drive" : (value.split(separator: "/").last.map(String.init) ?? value)
     }
 
     private func parent(_ value: String) -> String {

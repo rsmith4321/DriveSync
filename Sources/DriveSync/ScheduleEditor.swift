@@ -15,6 +15,7 @@ struct ScheduleEditor: View {
     @State private var transfers = 8
     @State private var chunk = 64
     @State private var cliPath: String?
+    @State private var showAdvanced = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +25,7 @@ struct ScheduleEditor: View {
                     DatePicker("Start at", selection: $time, displayedComponents: .hourAndMinute)
                         .disabled(!schedule.enabled)
                 } footer: {
-                    Text("Runs with the app closed. If the Mac is asleep at that time, the backup starts when it wakes.")
+                    Text("Runs with the app closed. If the Mac is asleep at that time, the backup starts when it wakes. Each folder pair runs in its own mode (Update or Mirror).")
                         .foregroundStyle(.secondary)
                 }
 
@@ -73,10 +74,12 @@ struct ScheduleEditor: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("Advanced") {
-                    Stepper("Parallel uploads: \(transfers)", value: $transfers, in: 1...32)
-                    Picker("Upload chunk size", selection: $chunk) {
-                        ForEach([8, 16, 32, 64, 128, 256], id: \.self) { Text("\($0) MB").tag($0) }
+                Section {
+                    DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
+                        Stepper("Parallel uploads: \(transfers)", value: $transfers, in: 1...32)
+                        Picker("Upload chunk size", selection: $chunk) {
+                            ForEach([8, 16, 32, 64, 128, 256], id: \.self) { Text("\($0) MB").tag($0) }
+                        }
                     }
                 }
             }
@@ -89,7 +92,7 @@ struct ScheduleEditor: View {
             }
             .padding(16)
         }
-        .frame(width: 600, height: 680)
+        .frame(width: 600, height: 640)
         .onAppear {
             schedule = profile.schedule
             time = Calendar.current.date(bySettingHour: schedule.hour, minute: schedule.minute, second: 0, of: Date()) ?? Date()

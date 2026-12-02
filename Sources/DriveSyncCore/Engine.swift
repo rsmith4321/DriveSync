@@ -81,6 +81,9 @@ struct PairOutcome {
 
 public enum Engine {
     static let maxMirrorRemovals = 10_000
+    /// A Mirror run nobody reviewed (nightly, Back Up Now, the command line) removes at most
+    /// this many files. Above it, the person reviews the list from Compare first.
+    public static let unattendedRemovalLimit = 1_000
     static let maxFilesPerFolder = 1_000
 
     public static let defaultExcludes = [
@@ -114,6 +117,8 @@ public enum Engine {
             "--fast-list", "--transfers", String(profile.transfers), "--checkers", String(max(8, profile.transfers * 2)),
             "--drive-chunk-size", "\(profile.chunkSizeMB)M",
             "--drive-stop-on-upload-limit", "--drive-skip-gdocs", "--drive-skip-shortcuts",
+            // Recreate the whole folder tree on Drive, including folders that are still empty.
+            "--create-empty-src-dirs",
         ]
     }
 
@@ -231,14 +236,22 @@ public enum Engine {
         try SourceCheck.verify(pair)
         let env = try environment(pair)
         var removals: [String] = []
+        var heldBack: String?
         if mode == .mirror {
-            guard let approvedDigest else { throw fail("Compare this pair and review what Mirror removes first.") }
             let fresh = try compare(pair, profile: profile, control: control, progress: progress)
-            guard fresh.mirrorReady else { throw fail(fresh.mirrorBlockedReason ?? "Mirror is off for this pair.") }
-            guard fresh.removalDigest == approvedDigest else {
-                throw fail("The list of files Mirror would remove has changed since you reviewed it. Compare again and review it.")
+            if let approvedDigest {
+                guard fresh.mirrorReady else { throw fail(fresh.mirrorBlockedReason ?? "Mirror is off for this pair.") }
+                guard fresh.removalDigest == approvedDigest else {
+                    throw fail("The list of files Mirror would remove has changed since you reviewed it. Compare again and review it.")
+                }
+                removals = fresh.removals
+            } else if !fresh.mirrorReady {
+                heldBack = fresh.mirrorBlockedReason ?? "Mirror is off for this pair."
+            } else if fresh.removals.count > unattendedRemovalLimit {
+                heldBack = "\(fresh.removals.count.formatted()) files would be removed, more than the \(unattendedRemovalLimit.formatted()) a Mirror run removes on its own. Compare this pair and review the list to remove them."
+            } else {
+                removals = fresh.removals
             }
-            removals = fresh.removals
         }
         let backup = "\(pair.remote):\(PairRules.backupPath(for: pair.destination))"
         var args = ["copy", pair.source, target(pair), "--backup-dir", backup] + commonArguments(profile)
@@ -251,6 +264,11 @@ public enum Engine {
             args += ["--max-duration", "\(seconds)s", "--cutoff-mode", "soft"]
         }
         var outcome = try step(args, env: env, pair: pair, control: control, progress: progress)
+        if outcome.state == .complete, let heldBack {
+            outcome.state = .failed
+            outcome.message = "New and changed files uploaded, but nothing was removed from Drive. \(heldBack)"
+            return outcome
+        }
         guard outcome.state == .complete, !removals.isEmpty else { return outcome }
 
         // Remove only the reviewed files. A file that came back on the Mac since Compare is kept.
