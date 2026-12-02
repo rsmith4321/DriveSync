@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>DriveSync for Mac | Google Drive Folder Backup</title>
+  <meta name="description" content="Back up Mac folders to Google Drive with DriveSync. Preview changes, choose Update or Mirror, schedule backups, and recover previous versions.">
+  <link rel="canonical" href="https://drivesyncapp.com/">
+  <link rel="icon" type="image/png" href="/assets/drivesync-icon.png">
+  <link rel="apple-touch-icon" href="/assets/drivesync-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DriveSync">
+  <meta property="og:title" content="DriveSync for Mac | Google Drive Folder Backup">
+  <meta property="og:description" content="Preview what will change. Update or mirror your Mac folders to Google Drive.">
+  <meta property="og:url" content="https://drivesyncapp.com/">
+  <meta property="og:image" content="https://drivesyncapp.com/assets/compare.webp">
+  <meta property="og:image:alt" content="DriveSync Compare preview on macOS">
+  <meta name="twitter:card" content="summary_large_image">
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/site.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "DriveSync",
+      "url": "https://drivesyncapp.com/",
+      "image": "https://drivesyncapp.com/assets/drivesync-icon.png",
+      "description": "A native Mac app that backs up local folders to Google Drive.",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "macOS 14 or later on Apple silicon",
+      "softwareVersion": "0.2.0",
+      "downloadUrl": "https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip",
+      "author": {"@type": "Person", "name": "Ryan Smith", "url": "https://www.ryansmithphotography.com/"}
+    }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="DriveSync home">
+        <img src="/assets/drivesync-icon.png" alt="" width="38" height="38">
+        <span>DriveSync</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#modes">Sync modes</a>
+        <a href="/setup/">Setup guide</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" data-theme-toggle hidden>
+          <span aria-hidden="true" class="theme-moon">☾</span>
+          <span aria-hidden="true" class="theme-sun">☀</span>
+        </button>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <img class="hero-icon" src="/assets/drivesync-icon.png" alt="" width="72" height="72" decoding="async">
+          <h1>Back up your Mac folders to Google Drive.</h1>
+          <p class="lead">See what will change before you upload. Keep extra files in Drive with Update, or use Mirror to keep the Drive backup in step with your Mac.</p>
+          <div class="actions">
+            <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+            <a class="button button-secondary" href="/setup/">Setup guide</a>
+          </div>
+          <p class="requirements">Apple silicon · macOS 14 or later · Version 0.2.0</p>
+        </div>
+        <figure class="hero-figure">
+          <a class="app-shot" href="/assets/compare.webp" aria-label="Open the larger DriveSync Compare screenshot">
+            <img src="/assets/compare.webp" srcset="/assets/compare-800.webp 800w, /assets/compare.webp 1800w" sizes="(max-width: 46rem) calc(100vw - 2rem), (max-width: 58rem) 43rem, (max-width: 77rem) 50vw, 38rem" alt="DriveSync shows new, changed, and Drive-only files for a sample archive." width="1800" height="995" fetchpriority="high" decoding="async">
+          </a>
+          <figcaption>A Compare preview for a sample photo archive.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section section-compact" id="features">
+      <div class="container">
+        <h2 class="visually-hidden">DriveSync features</h2>
+        <div class="grid feature-grid">
+          <article class="card">
+            <span class="feature-icon icon-compare" aria-hidden="true">⇄</span>
+            <h3>See changes first</h3>
+            <p>Preview files to upload, replace, or archive. Search by path, filter by status, or exclude an item directly from Compare.</p>
+          </article>
+          <article class="card">
+            <span class="feature-icon icon-schedule" aria-hidden="true">◷</span>
+            <h3>Back up on a schedule</h3>
+            <p>Run a nightly backup with the window closed. Check progress in the menu bar and see what finished in Reports.</p>
+          </article>
+          <article class="card">
+            <span class="feature-icon icon-recover" aria-hidden="true">✓</span>
+            <h3>Compare file contents</h3>
+            <p>Enable checksum comparison when a changed file could have the same size and modification date.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft" id="modes">
+      <div class="container">
+        <div class="section-heading">
+          <h2>Choose what happens in Drive.</h2>
+          <p class="lead">Set Update or Mirror for each folder pair.</p>
+        </div>
+        <div class="grid mode-grid">
+          <article class="card mode-card">
+            <span class="feature-icon icon-compare" aria-hidden="true">→</span>
+            <h3>Update</h3>
+            <p>Upload new files and changes from your Mac. Update keeps files found only in Drive and preserves copies that are newer in Drive.</p>
+            <p class="mode-note">Use Update when keeping extra Drive files is part of your backup plan.</p>
+          </article>
+          <article class="card mode-card">
+            <span class="feature-icon icon-recover" aria-hidden="true">=</span>
+            <h3>Mirror</h3>
+            <p>Make the active Drive folder follow the Mac folder. Mirror replaces differing Drive copies and moves Drive-only files into <code>_Replaced</code> for recovery.</p>
+            <p class="mode-note">Use Mirror when the Mac folder is the source of truth.</p>
+          </article>
+        </div>
+        <p class="section-note">Both modes leave your Mac source files in place and keep overwritten Drive copies in Recover Versions.</p>
+        <div class="recovery-grid">
+          <div class="recovery-copy">
+            <h3>Restore an earlier copy to your Mac.</h3>
+            <p>Open Recover Versions in Compare or from the folder pair menu. Browse earlier runs and save a restored file under a new name, leaving your current files in place.</p>
+          </div>
+          <figure>
+            <a class="app-shot" href="/assets/recover.webp" aria-label="Open the larger Recover Versions screenshot">
+              <img src="/assets/recover.webp" alt="DriveSync’s Recover Versions dialog lists archived files and offers a Restore action for each one." width="1120" height="840" loading="lazy" decoding="async">
+            </a>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="setup">
+      <div class="container">
+        <div class="section-heading">
+          <h2>Set up your first backup.</h2>
+          <p class="lead">Use your own Google sign-in or import an existing rclone connection.</p>
+        </div>
+        <ol class="grid steps-grid" role="list">
+          <li class="card">
+            <h3><span aria-hidden="true">1.</span> Install DriveSync</h3>
+            <p>Download the ZIP, open it, and move DriveSync to Applications.</p>
+          </li>
+          <li class="card">
+            <h3><span aria-hidden="true">2.</span> Connect Google Drive</h3>
+            <p>Enable the Drive API for your Google project and use a Desktop app OAuth client to sign in.</p>
+          </li>
+          <li class="card">
+            <h3><span aria-hidden="true">3.</span> Compare a folder pair</h3>
+            <p>Pick a Mac source and a Drive destination. Compare the pair, then run Update or review and run Mirror.</p>
+          </li>
+        </ol>
+        <div class="actions setup-actions">
+          <a class="button button-primary" href="/setup/">Setup guide <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft" id="faq">
+      <div class="container faq-layout">
+        <div class="section-heading">
+          <h2>Questions about DriveSync</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>Which Macs can run it?</summary>
+            <p>DriveSync 0.2.0 runs on Apple silicon Macs with macOS 14 or later. Check <strong>Apple menu → About This Mac</strong> for your Mac’s chip and macOS version.</p>
+          </details>
+          <details>
+            <summary>Why do I need to set up Google API access?</summary>
+            <p>DriveSync connects to Google Drive directly from your Mac. Your Desktop OAuth client tells Google which connection is requesting permission. The <a href="/setup/">setup guide</a> explains how this compares with FreeFileSync and walks through the Google Cloud screens.</p>
+          </details>
+          <details>
+            <summary>What checks apply before Mirror removes files?</summary>
+            <p>DriveSync holds removals when the included source appears empty. Unattended runs with more than 1,000 proposed removals require a Compare review. Mirror caps removals at 10,000 per pair and leaves Drive-only empty folders in place.</p>
+          </details>
+          <details>
+            <summary>What if Google pauses my uploads?</summary>
+            <p>When Google reports its upload limit, DriveSync pauses and can retry later. Check Reports for what transferred and what still needs to upload. <a href="https://developers.google.com/workspace/drive/api/guides/quotas">Google Drive quotas</a></p>
+          </details>
+          <details>
+            <summary>Where are my sign-in details stored?</summary>
+            <p>DriveSync stores its connection credentials in the macOS login Keychain. Setup takes place in the app and Google’s sign-in page. Keep the OAuth client JSON you downloaded private.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section closing">
+      <div class="container closing-inner">
+        <div>
+          <h2>Download DriveSync for Mac</h2>
+          <p>Apple silicon · macOS 14 or later</p>
+        </div>
+        <div class="actions">
+          <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+          <a class="button button-secondary" href="https://github.com/rsmith4321/DriveSync/releases/tag/v0.2.0">Release notes</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="brand" href="/" aria-label="DriveSync home">
+          <img src="/assets/drivesync-icon.png" alt="" width="38" height="38" loading="lazy">
+          <span>DriveSync</span>
+        </a>
+        <p>Built by <a href="https://www.ryansmithphotography.com/">Ryan Smith</a>.</p>
+      </div>
+      <nav aria-label="Footer">
+        <a href="/setup/">Setup guide</a>
+        <a href="https://github.com/rsmith4321/DriveSync">Source code</a>
+        <a href="https://github.com/rsmith4321/DriveSync/issues">Get help</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

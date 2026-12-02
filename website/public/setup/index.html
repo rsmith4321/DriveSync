@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Connect Google Drive to DriveSync · Setup guide</title>
+  <meta name="description" content="Set up a desktop OAuth client for DriveSync, choose Google Drive permissions, and preview your first backup. Includes personal and Workspace setup and a FreeFileSync comparison.">
+  <link rel="canonical" href="https://drivesyncapp.com/setup/">
+  <link rel="icon" href="/assets/drivesync-icon.png" type="image/png">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Connect Google Drive to DriveSync">
+  <meta property="og:description" content="Create your Google OAuth client, choose access, and verify your first backup.">
+  <meta property="og:url" content="https://drivesyncapp.com/setup/">
+  <meta property="og:image" content="https://drivesyncapp.com/assets/connect-google-drive.webp">
+  <meta property="og:image:alt" content="DriveSync’s Connect Google Drive window">
+  <meta name="twitter:card" content="summary_large_image">
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/setup.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to setup guide</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="DriveSync home">
+        <img src="/assets/drivesync-icon.png" alt="" width="38" height="38">
+        <span>DriveSync</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="/#features">Features</a>
+        <a href="/#modes">Sync modes</a>
+        <a href="/setup/" aria-current="page">Setup guide</a>
+        <a href="/#faq">FAQ</a>
+      </nav>
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" data-theme-toggle hidden>
+          <span aria-hidden="true" class="theme-moon">☾</span>
+          <span aria-hidden="true" class="theme-sun">☀</span>
+        </button>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.2.0/DriveSync-0.2.0-Apple-Silicon.zip">Download</a>
+      </div>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <div class="guide-intro"><div class="container">
+      <a class="guide-back" href="/">← DriveSync for Mac</a>
+      <h1>Connect your Google Drive.</h1>
+      <p class="lead">Use your existing Google account to give DriveSync access, choose which files it can see, and preview your first backup. For your own account, start with Personal mode.</p>
+      <a class="button button-primary" href="#personal">Set up my account</a>
+      <a class="button button-secondary" href="#workspace">Use an existing project</a>
+    </div></div>
+    <div class="container guide-layout">
+      <nav class="guide-index" aria-label="On this page">
+        <strong>On this page</strong>
+        <a href="#why">Why API access?</a>
+        <a href="#personal">Personal setup</a>
+        <a href="#workspace">Workspace or existing project</a>
+        <a href="#connect">Connect on your Mac</a>
+        <a href="#first-backup">Your first comparison</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+      </nav>
+      <article class="guide-article">
+        <section id="why"><h2>Why does DriveSync ask for API access?</h2>
+          <p>DriveSync uses the Google Drive API to compare folders, upload files, and move old versions into a recovery folder. Google needs to know two things. An <strong>OAuth client</strong> identifies the application making the request. Signing in to Google gives that application permission to work with your files.</p>
+          <p>If you’ve used FreeFileSync, you may remember simply adding a Google account and approving access in your browser. FreeFileSync distributes a client registered by its developer. DriveSync asks you to create a client in your own Google Cloud project. That is a choice DriveSync makes about how it connects. Both apps still need your permission to use Drive. <a href="https://freefilesync.org/forum/viewtopic.php?t=8171">FreeFileSync’s developer explains its client registration.</a></p>
+          <p>Your project gives you control over the client and a dashboard for its API traffic. Google still applies request, upload, and storage limits. Your Mac transfers files directly to Google through the bundled rclone engine. The downloaded client file stays on your Mac, and DriveSync keeps the saved connection in your login Keychain. <a href="https://developers.google.com/workspace/drive/api/guides/quotas">Google Drive quotas</a></p>
+        </section>
+        <section id="personal"><h2>Personal setup</h2>
+          <p>Use this route when one Google account will own the backup and sign in to DriveSync. Have DriveSync installed on your Mac and sign in to Google Cloud with that account.</p>
+          <ol class="guide-steps">
+            <li><h3>Create your desktop client</h3><p>Open Personal mode setup. Select an existing Personal project or create a new one. Choose <strong>Desktop app</strong>. Review Google’s terms and, if you agree, select the checkbox and choose <strong>Continue</strong>. In the confirmation dialog, choose <strong>Download JSON</strong> or save the <strong>Client ID</strong> and <strong>Client secret</strong> privately. The full secret is shown only at creation. Note the project name. <a href="https://console.cloud.google.com/auth/overview/personal">Open Personal mode setup ↗</a></p></li>
+            <li><h3>Enable the Google Drive API</h3><p>Open the Drive API page. Check the project selector at the top and select the project where you created the client. Click <strong>Enable</strong>. When the page shows <strong>Manage</strong>, the API is ready. <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com">Open the Google Drive API ↗</a></p></li>
+          </ol>
+          <p class="guide-note">Personal mode is tied to the account that created it. There is no publishing step or seven-day testing expiry for this mode. Continue to <a href="#connect">Connect on your Mac</a>. <a href="https://support.google.com/cloud/answer/15544987">Google’s Personal mode guide</a></p>
+        </section>
+        <section id="workspace"><h2>Workspace or an existing project</h2>
+          <p>Follow this route if your administrator provides a project, several people need to sign in, or your project is already configured as Internal or External. If you completed Personal setup, skip to <a href="#connect">Connect on your Mac</a>.</p>
+          <ol class="guide-steps">
+            <li><h3>Select the project and enable Drive</h3><p>Open the project selector in Google Cloud. Choose your project or create one, then enable the Google Drive API for that project. <a href="https://console.cloud.google.com/projectcreate">Create a project</a> · <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com">Enable Drive</a></p></li>
+            <li><h3>Set up the Google consent screen</h3><p>In Google Auth Platform, open <strong>Branding</strong>. Choose <strong>Get started</strong> if prompted. Enter an app name you will recognize at sign-in, such as “My DriveSync backup,” a support email, and the requested contact email. <a href="https://console.cloud.google.com/auth/branding">Open Branding ↗</a></p></li>
+            <li><h3>Choose who can sign in</h3><p>Open <strong>Audience</strong>. Choose <strong>Internal</strong> for eligible users in your organization. Choose <strong>External</strong> for other Google accounts. For External projects in <strong>Testing</strong>, add the exact account you will use under <strong>Test users</strong>. <a href="https://console.cloud.google.com/auth/audience">Open Audience ↗</a></p></li>
+            <li><h3>Declare your Drive permission</h3><p>Under <strong>Data Access → Add or remove scopes</strong>, select the permission you plan to use on your Mac. Choose <code>https://www.googleapis.com/auth/drive.file</code> for a new app-created backup folder or <code>https://www.googleapis.com/auth/drive</code> to work with an existing archive. Save the changes. <a href="https://console.cloud.google.com/auth/scopes">Open Data Access ↗</a></p></li>
+            <li><h3>Download a Desktop app client</h3><p>Open <strong>Clients → Create client → Desktop app</strong>. Give the client a recognizable name and click <strong>Create</strong>. Download the client JSON or save the displayed client ID and secret privately. <a href="https://console.cloud.google.com/auth/clients">Open Clients ↗</a></p></li>
+          </ol>
+          <p class="guide-note"><strong>Planning nightly backups?</strong> Google normally expires refresh tokens after seven days for External projects in Testing that request Drive access. For an eligible External production project, use <strong>Audience → Publish app</strong>, complete any verification Google requests, then sign in again from DriveSync. For a single account, a new Personal project is another option. Your Workspace administrator may need to approve the client or its permissions. <a href="https://support.google.com/cloud/answer/15549945">Google’s audience and publishing guide</a></p>
+        </section>
+        <section id="connect"><h2>Connect on your Mac</h2>
+          <ol class="guide-steps">
+            <li><h3>Import the downloaded client</h3><p>Open <strong>DriveSync → Connections → Connect Google Drive</strong>. Click <strong>Choose Downloaded Client JSON…</strong> and select the file Google gave you. The client ID and secret fill in automatically. You can also paste both into the app. Give the connection a name such as <code>PersonalDrive</code>. Choose a Desktop OAuth client when Google offers several credential types.</p>
+              <figure class="guide-shot"><img src="/assets/connect-google-drive.webp" alt="Connect Google Drive sheet showing Choose Downloaded Client JSON and the Limited Access and Full Drive Access choices." width="1120" height="994" loading="lazy" decoding="async"></figure>
+            </li>
+            <li><h3>Choose the access your backup needs</h3>
+              <dl class="guide-scopes"><dt>Limited Access</dt><dd>The default for a fresh backup. DriveSync can work with files and folders created using this OAuth client. An empty folder browser can be normal. Create the backup folder from DriveSync.</dd>
+                <dt>Full Drive Access</dt><dd>Choose this when backing up to an existing folder or comparing files already on Drive. This grants broad read and write access to Drive files your account can manage. Google classifies the scope as restricted. <a href="https://developers.google.com/workspace/drive/api/guides/api-specific-auth">Read Google’s scope descriptions.</a></dd></dl>
+            </li>
+            <li><h3>Approve the connection in your browser</h3><p>Click <strong>Sign In with Google…</strong>, choose the intended Google account and review the project name and permissions. Complete consent and return to DriveSync. Your connection should appear in <strong>Connections</strong>. Enter your Google password only on Google’s sign-in page. The website never needs your JSON, client secret, or sign-in token.</p></li>
+          </ol>
+          <p class="guide-note"><strong>Already use rclone?</strong> In <strong>Connections → Import from rclone</strong>, select an existing Google Drive remote with a saved sign-in and write access. An import can reuse your current OAuth client. For an encrypted rclone configuration, use the setup above.</p>
+        </section>
+        <section id="first-backup"><h2>Preview your first backup</h2>
+          <ol class="guide-steps">
+            <li><h3>Choose a small local folder</h3><p>For a first run, put a sample file in a new folder on your Mac. Choose <strong>New Backup</strong>, name it, then select <strong>Add Folder Pair…</strong>. Set the local folder, choose your Google connection, and click <strong>Browse…</strong> beside <strong>Folder in Drive</strong>. Choose or create a dedicated destination folder.</p></li>
+            <li><h3>Start with Update and compare</h3><p>Choose <strong>Update</strong>, save the pair, and click <strong>Compare</strong>. The preview should list the sample file as new. Update uploads missing files and local changes, keeps newer Drive versions, and leaves Drive-only files in place.</p></li>
+            <li><h3>Verify the first upload</h3><p>Run the backup and open the destination folder on Google Drive. Confirm your sample file is there, then run <strong>Compare</strong> again. The uploaded file should now count as matching.</p></li>
+          </ol>
+          <p class="guide-note"><strong>When to choose Mirror.</strong> Use Mirror when the Mac should determine the contents of the Drive folder. Review the removals in Compare first. Mirror moves removed and replaced files under <code>_Replaced/Versions</code> beside the destination. Open <strong>Recover Versions</strong> in DriveSync to restore a copy.</p>
+        </section>
+        <section id="troubleshooting"><h2>When something looks wrong</h2>
+          <details open><summary>Google says the API is disabled.</summary><p>Check the project name that owns the desktop client, select it in Google Cloud, then open the Drive API and click <strong>Enable</strong>. Return to DriveSync and try again once Google shows <strong>Manage</strong>.</p></details>
+          <details><summary>Google refuses the account or the consent screen.</summary><p>For <code>client_user_mismatch</code>, select the account that created the Personal project. For External Testing, add the signing-in account under Test users. For a managed account, ask the Workspace administrator to approve the client and requested Drive scope. Confirm any displayed project name belongs to you or your organization before approving access.</p></details>
+          <details><summary>DriveSync rejects the JSON or Google reports an invalid client.</summary><p>In Google Auth Platform → Clients, check that the client is a <strong>Desktop app</strong>. Download its JSON or create a replacement Desktop client. Import that file on the Mac and sign in again. A web client, service-account key, or API key cannot authorize this connection.</p></details>
+          <details><summary>Existing folders are missing in Browse.</summary><p>Check the connected account and access level. With Limited Access, create a fresh backup folder from DriveSync. To use an existing archive, make a new Full Drive Access connection and select it in the folder pair. Compare again before uploading.</p></details>
+          <details><summary>A scheduled connection stops working after a week.</summary><p>Check whether an External project is still in Testing. Follow the publishing instructions above or use a Personal project for your own account. Reconnect in DriveSync to obtain a fresh sign-in after changing the Google project.</p></details>
+          <details><summary>Google is rate limiting my backup.</summary><p>Open <strong>Activity</strong> or <strong>Reports</strong> for the reason and retry time. For request throttling, DriveSync backs off. For an upload limit, DriveSync waits longer. A Mirror run that needs a new removal review will ask you to compare again. Creating another OAuth client does not lift Google’s account limits. A storage-full message needs space on Drive before the upload can finish. <a href="https://developers.google.com/workspace/drive/api/guides/handle-errors">Google Drive error guide</a></p></details>
+        </section>
+      </article>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="brand" href="/" aria-label="DriveSync home">
+          <img src="/assets/drivesync-icon.png" alt="" width="38" height="38" loading="lazy">
+          <span>DriveSync</span>
+        </a>
+        <p>Built by <a href="https://www.ryansmithphotography.com/">Ryan Smith</a>.</p>
+      </div>
+      <nav aria-label="Footer">
+        <a href="/setup/">Setup guide</a>
+        <a href="https://github.com/rsmith4321/DriveSync">Source code</a>
+        <a href="https://github.com/rsmith4321/DriveSync/issues">Get help</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

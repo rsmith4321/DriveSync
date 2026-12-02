@@ -1,0 +1,16 @@
+{
+  "name": "drivesync-site",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "routes": [
+    { "pattern": "drivesyncapp.com", "custom_domain": true },
+    { "pattern": "www.drivesyncapp.com", "custom_domain": true }
+  ]
+}

@@ -9,7 +9,7 @@ with the app closed. Uploads use [rclone](https://rclone.org), which ships insid
 Download **DriveSync-0.2.0-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
 **DriveSync.app** to Applications, and open it. Both DriveSync and its sync engine run natively
 on Apple silicon without Rosetta.
-[Download DriveSync](https://github.com/rsmith4321/DriveSync/releases/latest)
+[DriveSync website](https://drivesyncapp.com/) · [Download DriveSync](https://github.com/rsmith4321/DriveSync/releases/latest)
 
 ## Back up
 
@@ -33,7 +33,7 @@ on Apple silicon without Rosetta.
 ## Connect Google Drive
 
 Open **Connections → Google Drive Setup** in DriveSync for instructions and direct links.
-For a single account, use Google’s **Personal mode**.
+For a single account, use Google’s **Personal mode**. The [illustrated setup guide](https://drivesyncapp.com/setup/) explains how this differs from FreeFileSync and walks through your first backup.
 
 1. Sign in to Google Cloud with the account whose Drive you want to use. Select or create a Personal
    project, choose **Desktop app**, and continue. Download the OAuth client JSON or copy its
