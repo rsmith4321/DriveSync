@@ -49,7 +49,10 @@ struct DriveSyncApp: App {
     }
 
     private var menuBarSymbol: String {
-        switch model.status?.state {
+        if model.status?.state == .running, model.status?.googleDriveLimit?.retrying == true {
+            return "clock.badge.exclamationmark"
+        }
+        return switch model.status?.state {
         case .running, .pending: "arrow.triangle.2.circlepath.icloud"
         case .paused, .quota: "pause.circle"
         case .failed: "exclamationmark.icloud"

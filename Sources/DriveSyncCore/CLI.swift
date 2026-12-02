@@ -5,7 +5,7 @@ import Foundation
 public enum CLI {
     static let commands: Set<String> = [
         "run", "status", "report", "compare", "list", "add", "mode", "pause", "resume", "stop", "import-remote", "help",
-        "--help", "-h", "__worker", "__nightly", "__retry",
+        "--help", "-h", "__worker", "__nightly", "__retry", "__engine-watch",
     ]
 
     public static func handles(_ args: [String]) -> Bool {
@@ -18,25 +18,27 @@ public enum CLI {
 
       run --profile NAME          Back up now (each pair in its Update or Mirror mode) and
                                   wait. Uses the backup's time limit. Exit 0 when complete.
-      compare --profile NAME      Show what would upload or be removed (dry run). Changes nothing.
+      compare --profile NAME      Preview uploads, retained newer Drive files, new
+                                  folders, and Mirror removals (dry run).
       status [--json]             The current or most recent run.
       report [--profile NAME] [--days N] [--json]
                                   Past runs (kept for 90 days).
       list                        Backups and Google Drive connections.
-      add --profile NAME --source PATH --drive REMOTE:FOLDER [--only SUB1,SUB2] [--mirror]
+      add --profile NAME --source PATH --drive REMOTE:FOLDER [--only SUB1,SUB2] [--mirror] [--checksum]
                                   Add a folder pair (creates the backup if needed).
       mode --profile NAME update|mirror [--pair NAME]
                                   Switch a backup's pairs between Update (never deletes
                                   on Drive) and Mirror (files gone from the Mac move to
                                   _Replaced on Drive; more than 1,000 needs a review).
       pause | resume | stop       Control the running backup.
+      stop --profile NAME         Stop that backup or cancel its waiting Google Drive retry.
       import-remote NAME [--config FILE] [--as NEWNAME]
                                   Import a Google Drive remote from rclone.conf.
     """
 
     public static func main(_ arguments: [String]) -> Int32 {
-        var args = Array(arguments.dropFirst())
-        let command = args.removeFirst()
+        guard let command = arguments.dropFirst().first else { return 2 }
+        let args = Array(arguments.dropFirst(2))
         func option(_ name: String) -> String? {
             guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
             return args[i + 1]
@@ -56,6 +58,8 @@ public enum CLI {
             case "__retry":
                 guard let id = args.first.flatMap(UUID.init) else { return 2 }
                 return try RunStore.retryLoop(id) ? 0 : 1
+            case "__engine-watch":
+                return Spawn.watchEngine(args)
             case "run":
                 guard let name = option("--profile") else { fputs(usage + "\n", stderr); return 2 }
                 let profile = try ProfileStore.find(name)
@@ -72,8 +76,13 @@ public enum CLI {
                     print("  New:           \(Format.count(t.new.files)) files, \(Format.bytes(t.new.bytes))")
                     print("  Changed:       \(Format.count(t.changed.files)) files, \(Format.bytes(t.changed.bytes))")
                     print("  Same:          \(Format.count(t.same.files)) files")
+                    if pair.mode == .update {
+                        print("  Newer on Drive (kept): \(Format.count(t.newerOnDrive.files))")
+                    }
                     let label = pair.mode == .mirror ? "To remove:    " : "Only on Drive:"
                     print("  \(label) \(Format.count(t.onlyOnDrive.files)) files, \(Format.bytes(t.onlyOnDrive.bytes))")
+                    print("  Folders to create: \(Format.count(Int64(result.pendingFolderCreations)))")
+                    if let limit = result.googleDriveLimit { print("  Google Drive notice: \(limit.description)") }
                     if pair.mode == .mirror, let reason = result.mirrorBlockedReason { print("  Mirror is held back: \(reason)") }
                 }
                 return 0
@@ -110,21 +119,38 @@ public enum CLI {
                       let colon = drive.firstIndex(of: ":") else { fputs(usage + "\n", stderr); return 2 }
                 var profile = (try? ProfileStore.find(name)) ?? Profile(name: name)
                 let only = option("--only").map { $0.split(separator: ",").map { String($0) } } ?? []
-                profile.pairs.append(FolderPair(source: URL(fileURLWithPath: source).standardizedFileURL.path,
-                                                remote: String(drive[..<colon]),
-                                                destination: String(drive[drive.index(after: colon)...]),
-                                                includeSubfolders: only,
-                                                mode: args.contains("--mirror") ? .mirror : .update))
+                var pair = FolderPair(source: URL(fileURLWithPath: source).standardizedFileURL.path,
+                                      remote: String(drive[..<colon]),
+                                      destination: String(drive[drive.index(after: colon)...]),
+                                      includeSubfolders: only,
+                                      mode: args.contains("--mirror") ? .mirror : .update)
+                pair.compareByChecksum = args.contains("--checksum")
+                profile.pairs.append(pair)
                 try ProfileStore.save(profile)
                 print("Added \(source) → \(drive) to “\(name)”.")
                 return 0
             case "mode":
-                guard let name = option("--profile"),
-                      let mode = args.compactMap({ SyncMode(rawValue: $0.lowercased()) }).first else {
+                var name: String?, only: String?, mode: SyncMode?
+                var remaining = args[...]
+                while let token = remaining.popFirst() {
+                    switch token {
+                    case "--profile":
+                        name = remaining.popFirst()
+                    case "--pair":
+                        only = remaining.popFirst()
+                        guard only != nil else { fputs(usage + "\n", stderr); return 2 }
+                    default:
+                        guard mode == nil, let parsed = SyncMode(rawValue: token.lowercased()) else {
+                            fputs(usage + "\n", stderr)
+                            return 2
+                        }
+                        mode = parsed
+                    }
+                }
+                guard let name, let mode else {
                     fputs(usage + "\n", stderr); return 2
                 }
                 var profile = try ProfileStore.find(name)
-                let only = option("--pair")
                 var changed = 0
                 for i in profile.pairs.indices where only == nil || profile.pairs[i].displayName == only {
                     profile.pairs[i].mode = mode
@@ -136,7 +162,17 @@ public enum CLI {
                 return 0
             case "pause": try RunStore.pause(); return 0
             case "resume": try RunStore.resume(); return 0
-            case "stop": try RunStore.cancel(); return 0
+            case "stop":
+                if args.isEmpty {
+                    try RunStore.cancel()
+                } else {
+                    guard args.count == 2, args.first == "--profile", let name = option("--profile") else {
+                        fputs(usage + "\n", stderr)
+                        return 2
+                    }
+                    try RunStore.cancel(profileID: ProfileStore.find(name).id)
+                }
+                return 0
             case "import-remote":
                 guard let name = args.first, !name.hasPrefix("--") else { fputs(usage + "\n", stderr); return 2 }
                 let config = option("--config").map { URL(fileURLWithPath: $0) } ?? Connections.defaultRcloneConfig
@@ -160,6 +196,11 @@ public enum CLI {
         }
         let date = report.startedAt.formatted(date: .abbreviated, time: .shortened)
         print("\(report.profileName) — \(date) — \(report.headline)")
+        if let limit = report.googleDriveLimit, report.state != .quota {
+            let lastSeen = limit.lastSeenAt.formatted(date: .abbreviated, time: .shortened)
+            let retrying = limit.retrying ? " The upload engine is retrying." : ""
+            print("  Google Drive notice (\(lastSeen)): \(limit.description)\(retrying)")
+        }
         for pair in report.pairs {
             var line = "  \(pair.name): \(pair.state.label), \(Format.count(pair.uploadedFiles)) files (\(Format.bytes(pair.uploadedBytes))) uploaded"
             if pair.removedFiles > 0 { line += ", \(pair.removedFiles) moved to _Replaced" }
@@ -171,7 +212,7 @@ public enum CLI {
             for error in pair.errors.prefix(5) { print("    • \(error)") }
         }
         if let resume = report.resumeAt {
-            print("  Continues at \(resume.formatted(date: .omitted, time: .shortened)).")
+            print("  Next retry after \(resume.formatted(date: .abbreviated, time: .shortened)).")
         }
     }
 }

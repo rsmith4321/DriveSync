@@ -47,19 +47,52 @@ public enum Scheduler {
             "AssociatedBundleIdentifiers": [bundleID],
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-        launchctl(["bootout", "\(domain)/\(label(profile.id))"])
-        try data.write(to: url, options: .atomic)
-        // Don't run tonight's schedule for a time that has already passed today.
-        try JSON.write(RunStore.lastDueDate(profile.schedule, now: Date()), to: RunStore.cursorURL(profile.id))
-        guard launchctl(["bootstrap", domain, url.path]) == 0 else {
-            try? FileManager.default.removeItem(at: url)
-            throw fail("macOS didn't allow the nightly backup. Check System Settings → General → Login Items & Extensions, and allow DriveSync.")
+        let service = "\(domain)/\(label(profile.id))"
+        let cursor = try RunStore.cursorURL(profile.id)
+        let previous = try? Data(contentsOf: url)
+        let previousCursor = try? Data(contentsOf: cursor)
+        let wasLoaded = previous != nil && launchctl(["print", service]) == 0
+        if previous == data && wasLoaded { return }
+
+        if wasLoaded {
+            guard launchctl(["bootout", service]) == 0 else {
+                throw fail("macOS couldn't unload the current nightly backup. Try changing it again.")
+            }
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+            if previous != data || previousCursor == nil {
+                // A new schedule starts at its next occurrence.
+                try JSON.write(RunStore.lastDueDate(profile.schedule, now: Date()), to: cursor)
+            }
+            guard launchctl(["bootstrap", domain, url.path]) == 0 else {
+                throw fail("macOS didn't allow the nightly backup. Check System Settings → General → Login Items & Extensions, and allow DriveSync.")
+            }
+        } catch {
+            if let previous {
+                try? previous.write(to: url, options: .atomic)
+                if wasLoaded { launchctl(["bootstrap", domain, url.path]) }
+            } else {
+                JSON.remove(url)
+            }
+            if let previousCursor {
+                try? previousCursor.write(to: cursor, options: .atomic)
+            } else {
+                JSON.remove(cursor)
+            }
+            throw error
         }
     }
 
     static func remove(_ id: UUID) throws {
-        launchctl(["bootout", "\(domain)/\(label(id))"])
-        try? FileManager.default.removeItem(at: plistURL(id))
+        let url = plistURL(id)
+        if FileManager.default.fileExists(atPath: url.path) {
+            let service = "\(domain)/\(label(id))"
+            if launchctl(["print", service]) == 0, launchctl(["bootout", service]) != 0 {
+                throw fail("macOS couldn't unload the nightly backup. Try disabling it again.")
+            }
+            try FileManager.default.removeItem(at: url)
+        }
         JSON.remove(try RunStore.cursorURL(id))
     }
 
@@ -77,7 +110,9 @@ public enum Scheduler {
     /// Installs a small `drivesync` script that calls this app, for use from other scripts.
     @discardableResult
     public static func installCLI() throws -> URL {
-        let script = "#!/bin/sh\n# Installed by DriveSync. Runs DriveSync's command-line mode.\nexec \"\(Paths.executable.path)\" \"$@\"\n"
+        let header = "#!/bin/sh\n# Installed by DriveSync. Runs DriveSync's command-line mode.\n"
+        let path = Paths.executable.path.replacingOccurrences(of: "'", with: "'\\''")
+        let script = header + "exec '\(path)' \"$@\"\n"
         for url in cliCandidates {
             let dir = url.deletingLastPathComponent()
             if !FileManager.default.fileExists(atPath: dir.path) {
@@ -85,6 +120,10 @@ public enum Scheduler {
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             }
             guard FileManager.default.isWritableFile(atPath: dir.path) else { continue }
+            if FileManager.default.fileExists(atPath: url.path) {
+                guard let previous = try? String(contentsOf: url, encoding: .utf8), previous.hasPrefix(header),
+                      (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { continue }
+            }
             do {
                 try Data(script.utf8).write(to: url, options: .atomic)
                 try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)

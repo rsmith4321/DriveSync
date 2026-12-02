@@ -59,9 +59,9 @@ struct ReportDetail: View {
                         figure("At 750 GB a day", "about \(Int(days.rounded(.up))) days")
                     }
                 }
-                if let resume = report.resumeAt {
-                    figure("Continues at", resume.formatted(date: .omitted, time: .shortened))
-                }
+            }
+            if report.googleDriveLimit != nil || report.state == .quota {
+                GoogleLimitNotice(report: report)
             }
 
             VStack(alignment: .leading, spacing: 10) {

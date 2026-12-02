@@ -11,6 +11,7 @@ struct ProfileView: View {
     @State private var showSchedule = false
     @State private var mirrorReview: MirrorReview?
     @State private var confirmMirror: FolderPair?
+    @State private var recoveryPair: FolderPair?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,12 +47,16 @@ struct ProfileView: View {
                 if let pair = confirmMirror { setMode(.mirror, for: pair) }
             }
         } message: {
-            Text("From the next backup, files you delete from this folder on your Mac are also removed from “\(confirmMirror?.destination ?? "")” in Drive. They move to “\(PairRules.reserved)” in Drive rather than being deleted. A run that would remove more than \(Engine.unattendedRemovalLimit.formatted()) files waits for you to review the list.")
+            Text("Mirror makes the Drive backup follow the Mac. It moves Drive-only files to “\(PairRules.reserved)” and replaces differing Drive copies. Runs that would move more than \(Engine.unattendedRemovalLimit.formatted()) files require a review.")
         }
         .sheet(item: $mirrorReview) { review in
             MirrorReviewSheet(review: review) {
-                model.start(profile, mode: .mirror, onlyPair: review.pair.id, approvals: [review.pair.id: review.result.removalDigest])
+                model.startReviewedMirror(profile, pair: review.pair, result: review.result)
             }
+        }
+        .sheet(item: $recoveryPair) { pair in
+            VersionsView(pair: pair)
+                .onDisappear { model.cancelCompare(pair.id) }
         }
     }
 
@@ -69,8 +74,8 @@ struct ProfileView: View {
 
     private var backUpHelp: String {
         let modes = Set(profile.pairs.map(\.mode))
-        if modes == [.update] { return "Upload new and changed files now. Never removes anything from Drive." }
-        if modes == [.mirror] { return "Make Drive match your Mac now. Removed files move to \(PairRules.reserved)." }
+        if modes == [.update] { return "Upload new files and changes from the Mac. Keep Drive-only files and newer Drive copies." }
+        if modes == [.mirror] { return "Apply Mac changes to Drive and move Drive-only files into \(PairRules.reserved)." }
         return "Run each folder pair now in its own mode (Update or Mirror)."
     }
 
@@ -84,7 +89,7 @@ struct ProfileView: View {
         ContentUnavailableView {
             Label("Add a Folder Pair", systemImage: "folder.badge.plus")
         } description: {
-            Text("Choose a folder on your Mac and a folder in Google Drive. DriveSync copies everything inside it, keeps the folder structure, and never deletes on Drive unless you run Mirror and approve the list.")
+            Text("Choose a folder on your Mac and a backup folder in Google Drive. Start with Update to upload changes and keep existing Drive files.")
         } actions: {
             if model.connections.isEmpty {
                 Button("Connect Google Drive…") { model.selection = .connections }
@@ -113,7 +118,7 @@ struct ProfileView: View {
                 Label("Compare", systemImage: "arrow.left.arrow.right.square")
             }
             .help("See what would upload, without changing anything")
-            .disabled(profile.pairs.isEmpty || model.isComparing(profile))
+            .disabled(profile.pairs.isEmpty || model.isComparing(profile) || model.isRunning)
 
             Button {
                 model.start(profile)
@@ -185,12 +190,15 @@ struct ProfileView: View {
     @ViewBuilder
     private func pairMenu(_ pair: FolderPair) -> some View {
         Button("Compare") { selectedPair = pair.id; model.compare(pair, in: profile) }
+            .disabled(model.isRunning)
         Button("Back Up This Pair Now") { model.start(profile, onlyPair: pair.id) }
             .disabled(model.isRunning)
         Picker("Mode", selection: Binding(get: { pair.mode }, set: { requestMode($0, for: pair) })) {
             ForEach(SyncMode.allCases, id: \.self) { Text($0.label).tag($0) }
         }
         Divider()
+        Button("Recover Versions…") { recoveryPair = pair }
+            .disabled(model.isRunning)
         Button("Edit…") { editingPair = pair }
         Button("Show in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: pair.source) }
         Divider()
@@ -216,6 +224,7 @@ struct ProfileView: View {
                 } actions: {
                     Button("Compare") { model.compare(pair, in: profile) }
                         .buttonStyle(.borderedProminent)
+                        .disabled(model.isRunning)
                 }
             case .running(let progress):
                 VStack(spacing: 12) {
@@ -223,6 +232,10 @@ struct ProfileView: View {
                         .controlSize(.large)
                     Text("Comparing “\(pair.displayName)”…")
                         .font(.headline)
+                    if let limit = progress.googleDriveLimit, limit.retrying {
+                        Label(limit.description, systemImage: "clock.badge.exclamationmark")
+                            .foregroundStyle(.orange)
+                    }
                     Text("Listed \(Format.count(progress.listed)) items · checked \(Format.count(progress.checks))")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -239,10 +252,19 @@ struct ProfileView: View {
                 }
             case .done(let result):
                 CompareView(pair: pair, result: result,
-                            onMirror: { mirrorReview = MirrorReview(pair: pair, result: result) },
+                            onMirror: {
+                                if result.removals.isEmpty {
+                                    model.startReviewedMirror(profile, pair: pair, result: result)
+                                } else {
+                                    mirrorReview = MirrorReview(pair: pair, result: result)
+                                }
+                            },
                             onUpdate: { model.start(profile, onlyPair: pair.id) },
                             onCompare: { model.compare(pair, in: profile) },
+                            onRecover: { recoveryPair = pair },
+                            onExclude: { model.excludeFromCompare($0, pair: pair, profileID: profile.id) },
                             running: model.isRunning)
+                    .id(pair.id)
             }
         }
     }
@@ -318,13 +340,22 @@ struct PairRow: View {
             ProgressView().controlSize(.small)
         } else if case .done(let result) = compare {
             let upload = result.tallies.upload
-            if upload.files == 0 && (pair.mode == .update || result.removals.isEmpty) {
+            if pair.mode == .mirror && !result.mirrorReady {
+                Label("Mirror needs review", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            } else if !result.hasUpdates && pair.mode == .update && result.tallies.newerOnDrive.files > 0 {
+                Text("\(result.tallies.newerOnDrive.files.formatted()) newer on Drive")
+                    .foregroundStyle(.secondary)
+            } else if !result.hasUpdates && (pair.mode == .update || result.removals.isEmpty) {
                 Label("Up to date", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             } else {
                 VStack(alignment: .trailing, spacing: 1) {
                     if upload.files > 0 {
                         Text("\(Format.count(upload.files)) to upload · \(Format.bytes(upload.bytes))")
+                    }
+                    if result.pendingFolderCreations > 0 {
+                        Text("\(result.pendingFolderCreations.formatted()) folders to create")
                     }
                     if pair.mode == .mirror && !result.removals.isEmpty {
                         Text("\(Format.count(Int64(result.removals.count))) to remove")

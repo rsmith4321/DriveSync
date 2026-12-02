@@ -4,33 +4,73 @@ A Mac app that backs up folders to Google Drive, in the style of FreeFileSync: p
 your Mac and a folder in Drive, compare them, then upload what's new and changed. Nightly runs work
 with the app closed. Uploads use [rclone](https://rclone.org), which ships inside the app.
 
-- **Compare** sorts every file into New, Changed, Same or Only on Drive, in a tree you can open folder
-  by folder. It uploads nothing.
+- **Compare** previews changes in a folder tree. Search the displayed paths or filter by status. Update identifies newer Drive copies separately. Unchanged files are counted per folder. Select checksum comparison in the pair settings when you need to detect changes with the same size and modification time.
 - **Update or Mirror**, switched per folder pair (like FreeFileSync's sync variants):
-  - **Update** uploads new and changed files and never deletes anything on Drive. When a changed
-    file replaces the Drive copy, the old copy moves to `_Replaced/<date>/` next to the backup folder.
+  - **Update** uploads missing files and local changes, preserves newer Drive copies, and leaves destination-only files in place.
   - **Mirror** makes Drive match the Mac: files you delete on the Mac are moved out of the Drive
     folder into `_Replaced` too, so nothing is deleted outright. It runs on its own (nightly, Back Up
-    Now, command line) as long as a run removes 1,000 files or fewer; above that, or when the Mac
-    folder looks empty, it uploads but removes nothing until you review the list in Compare.
+    Now, command line) as long as a run removes 1,000 files or fewer; above that, review the proposed removals in Compare. The empty-source guard and a hard cap of 10,000 removals protect the archive. Mirror preserves destination-only empty directories.
+- **Recover Versions** opens from Compare or a folder pair’s menu. Browse overwritten or removed files and restore a copy to a new filename on the Mac. Each run stores its versions in a separate folder under `_Replaced/Versions` beside the destination. Existing daily archives also appear.
 - **Nightly schedule** (a launchd agent), with a time limit or "run until done", keep-awake, and
   pause on battery or when the Mac is hot. It also runs after a night the Mac slept through.
-- **Google's 750 GB daily upload limit** is detected; the backup pauses and continues by itself.
+- **Google Drive limits** appear in Activity, the menu bar and reports. DriveSync distinguishes request throttling from an upload-limit response and shows the next retry time. Reviewed Mirror jobs ask for a fresh review when the limit clears.
 - **Reports** for every run (kept 90 days): what uploaded, errors in plain words, and what is left.
 - **Menu bar** progress, pause, resume and stop. Closing the window or quitting doesn't stop an upload.
 - **Command line** for scripts, e.g. to run after another backup job:
   `drivesync run --profile "Photo Archive"` (install it from Settings), and
   `drivesync mode --profile "Photo Archive" mirror` to switch modes.
 
-## Sign-in: your own Google client
+## Connect Google Drive
 
-DriveSync signs in with a Google Cloud OAuth client that belongs to you (Desktop app type), so your
-uploads don't share a quota with other users. The app walks you through creating one. You can also
-import a Google Drive remote you already use with rclone (`~/.config/rclone/rclone.conf`); files it
-already uploaded show as Same, so nothing uploads twice.
+Open **Connections → Google Drive Setup** in DriveSync for instructions and direct links.
+For a single account, use Google’s **Personal mode**.
 
-Tokens are stored in the macOS login Keychain and passed to rclone through its environment. They are
-never written to a config file or log.
+1. Sign in to Google Cloud with the account whose Drive you want to use. Select or create a Personal
+   project, choose **Desktop app**, and continue. Download the OAuth client JSON or copy its
+   **Client ID** and **Client secret** while Google displays them. Keep the download and secret private.
+   [Personal mode setup](https://console.cloud.google.com/auth/overview/personal)
+2. With that same project selected, enable the **Google Drive API**. A **Manage** button means it is
+   already enabled. [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)
+3. In DriveSync, open **Connections → Connect Google Drive**. Choose the downloaded JSON or paste
+   the ID and secret into the fields. Set a connection name, choose the Drive access below, and
+   complete **Sign In with Google** in your browser.
+4. Check that the connection appears in **Connections**. In a folder pair, select that connection and
+   click **Browse** next to **Folder in Drive**. If this is a limited connection with no folders yet,
+   create a new backup folder from DriveSync. Run **Compare** before backing up.
+
+Choose **Limited Access** (`drive.file`) for a new folder created in DriveSync. The connection can
+access files and folders created with its OAuth client, and existing Drive folders can be absent
+from Browse. Choose **Full Drive Access** (`drive`) when reusing an existing folder or comparing
+against files already there. Google classifies full Drive access as restricted.
+[Google Drive access scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+
+### Existing Cloud projects and Workspace accounts
+
+Select or [create a Cloud project](https://console.cloud.google.com/projectcreate), enable the
+Drive API, and open Google Auth Platform. Under [Branding](https://console.cloud.google.com/auth/branding),
+click **Get Started** if needed and enter the app name, support email, and contact email. In
+[Audience](https://console.cloud.google.com/auth/audience), choose **Internal** for eligible
+organization-only use or **External** for Google Accounts outside that organization. For External
+Testing, add the account you will sign in with under **Test users**. Add the selected Drive scope in
+[Data Access](https://console.cloud.google.com/auth/scopes). Under [Clients](https://console.cloud.google.com/auth/clients),
+create a **Desktop app** client and download the JSON or save its ID and secret locally.
+
+Google issues seven-day refresh tokens for Drive access on External projects in **Testing**. For
+scheduled backups, use Personal mode or move an eligible External project **In production** with
+**Publish app** and reconnect. Google can require additional branding or scope verification for
+External production use. A managed Workspace account may also need administrator approval. Personal
+mode only accepts the account that created the application.
+[Google’s audience and publishing guidance](https://support.google.com/cloud/answer/15549945)
+
+### Import an existing rclone connection
+
+Choose **Connections → Import from rclone** and select a Google Drive remote with a saved sign-in.
+DriveSync looks at `~/.config/rclone/rclone.conf` by default. Run `rclone config file` in Terminal to
+locate a different file. A remote must have write access for backups. For encrypted configs, connect
+using the Google setup above. [rclone’s Google Drive guide](https://rclone.org/drive/)
+
+DriveSync keeps the imported sign-in and OAuth secret in the macOS login Keychain. The downloaded OAuth
+client JSON and any existing rclone config remain on disk where you saved them.
 
 ## Build
 

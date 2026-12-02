@@ -7,6 +7,7 @@ extension ItemStatus {
         case .new: .green
         case .changed: .orange
         case .same: .secondary
+        case .newerOnDrive: .blue
         case .onlyOnDrive: mirror ? .red : .purple
         }
     }
@@ -16,12 +17,13 @@ extension ItemStatus {
         case .new: "plus.circle.fill"
         case .changed: "pencil.circle.fill"
         case .same: "equal.circle.fill"
+        case .newerOnDrive: "clock.arrow.circlepath"
         case .onlyOnDrive: mirror ? "minus.circle.fill" : "icloud.circle.fill"
         }
     }
 
     func title(mirror: Bool) -> String {
-        self == .onlyOnDrive && mirror ? "To Remove" : label
+        self == .onlyOnDrive && mirror ? "To Archive" : label
     }
 }
 
@@ -36,9 +38,9 @@ extension SyncMode {
     var explanation: String {
         switch self {
         case .update:
-            "Uploads new and changed files. Never removes anything from Drive, so files you delete on your Mac stay on Drive."
+            "Uploads new files and eligible changes from your Mac. Keeps Drive-only files and newer Drive copies."
         case .mirror:
-            "Makes Drive match this folder. Files you delete on your Mac are moved out of the Drive folder into “\(PairRules.reserved)”, never deleted outright. A run that would remove more than \(Engine.unattendedRemovalLimit.formatted()) files waits for you to review the list."
+            "Makes Drive follow this folder. Drive-only files and overwritten copies move to “\(PairRules.reserved)”. Runs that would move more than \(Engine.unattendedRemovalLimit.formatted()) Drive-only files require a review."
         }
     }
 }
@@ -49,28 +51,38 @@ struct CompareView: View {
     let onMirror: () -> Void
     let onUpdate: () -> Void
     let onCompare: () -> Void
+    let onRecover: () -> Void
+    let onExclude: (CompareNode) -> Void
     let running: Bool
 
-    @State private var showSame = false
+    @State private var query = ""
+    @State private var selectedStatus: ItemStatus?
+    @State private var selectedPath: CompareNode.ID?
+    @State private var exclusion: CompareNode?
     @State private var rows: [CompareNode] = []
 
     private var mirror: Bool { pair.mode == .mirror }
+    private var statuses: [ItemStatus] {
+        ItemStatus.allCases.filter { !mirror || $0 != .newerOnDrive }
+    }
+    private var isFiltering: Bool { selectedStatus != nil || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                ForEach(ItemStatus.allCases, id: \.self) { status in
-                    SummaryChip(status: status, tally: result.tallies[status], mirror: mirror)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(statuses, id: \.self) { status in
+                        SummaryChip(status: status, tally: result.tallies[status], mirror: mirror)
+                    }
                 }
-                Spacer(minLength: 12)
-                Toggle("Show unchanged folders", isOn: $showSame)
-                    .toggleStyle(.checkbox)
-                    .controlSize(.small)
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 16)
+            .scrollIndicators(.hidden)
             .padding(.vertical, 10)
 
-            Table(rows, children: \.children) {
+            filterBar
+
+            Table(rows, children: \.children, selection: $selectedPath) {
                 TableColumn("Name") { node in
                     NameCell(node: node, mirror: mirror)
                 }
@@ -95,6 +107,11 @@ struct CompareView: View {
                 }
                 .width(min: 70, ideal: 90, max: 120)
                 .alignment(.trailing)
+                TableColumn(ItemStatus.newerOnDrive.label) { node in
+                    CountCell(node: node, status: .newerOnDrive, mirror: mirror)
+                }
+                .width(min: 100, ideal: 110, max: 140)
+                .alignment(.trailing)
                 TableColumn("To Upload") { node in
                     let bytes = node.tallies.upload.bytes
                     Text(bytes > 0 ? Format.bytes(bytes) : "")
@@ -104,19 +121,71 @@ struct CompareView: View {
                 .width(min: 80, ideal: 100, max: 130)
                 .alignment(.trailing)
             }
+            .contextMenu(forSelectionType: CompareNode.ID.self) { ids in
+                if let id = ids.first, let node = row(id, in: rows) {
+                    Button(node.isFolder ? "Exclude Folder…" : "Exclude File…") { exclusion = node }
+                        .disabled(running)
+                }
+            }
             .overlay {
-                if rows.isEmpty {
-                    ContentUnavailableView(result.tallies.hasDifferences ? "Nothing to show" : "Everything matches",
-                                           systemImage: result.tallies.hasDifferences ? "line.3.horizontal.decrease.circle" : "checkmark.circle",
-                                           description: Text(result.tallies.hasDifferences ? "Turn on “Show unchanged folders” to see the whole tree." : "Drive already has every file in this folder."))
+                if rows.isEmpty, isFiltering {
+                    ContentUnavailableView("No Matching Rows", systemImage: "magnifyingglass",
+                                           description: Text(selectedStatus == .same
+                                                             ? "The Same total includes unchanged files directly inside the selected folder."
+                                                             : "Try another search term or status."))
+                } else if rows.isEmpty {
+                    ContentUnavailableView(result.pendingFolderCreations > 0 ? "Folders to Create" : "No File Differences",
+                                           systemImage: result.pendingFolderCreations > 0 ? "folder.badge.plus" : "checkmark.circle",
+                                           description: Text(result.pendingFolderCreations > 0
+                                                             ? "The next backup creates those folders in Drive."
+                                                             : "Choose Same in the status filter to see unchanged folder totals."))
                 }
             }
 
             Divider()
             footer
         }
-        .task(id: showSame) { rows = filtered(result.root.children ?? []) }
-        .onChange(of: result) { rows = filtered(result.root.children ?? []) }
+        .onChange(of: result.date, initial: true) { refreshRows() }
+        .onChange(of: selectedStatus) { refreshRows() }
+        .task(id: query) {
+            try? await Task.sleep(for: .milliseconds(150))
+            if !Task.isCancelled { refreshRows() }
+        }
+        .alert("Exclude from this folder pair?",
+               isPresented: Binding(get: { exclusion != nil }, set: { if !$0 { exclusion = nil } }),
+               presenting: exclusion) { node in
+            Button("Exclude") { onExclude(node) }
+            Button("Cancel", role: .cancel) {}
+        } message: { node in
+            Text("“\(node.path)” will be skipped by Compare, Update and Mirror for this pair. Existing copies on your Mac and in Drive stay where they are.")
+        }
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 12) {
+            TextField("Search names and paths", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 260)
+                .help("Search the files shown in Compare")
+            Picker("Status", selection: $selectedStatus) {
+                Text("All Differences").tag(ItemStatus?.none)
+                ForEach(statuses, id: \.self) { status in
+                    Text(status.title(mirror: mirror)).tag(Optional(status))
+                }
+            }
+            .fixedSize()
+            if selectedStatus == .same {
+                Text("Unchanged files are counted by folder.")
+                    .foregroundStyle(.secondary)
+            } else if result.root.hiddenFiles > 0 {
+                Text("\(result.root.hiddenFiles.formatted()) additional files in the root folder")
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     private var footer: some View {
@@ -130,13 +199,26 @@ struct CompareView: View {
                 Text("Compared at \(result.date.formatted(date: .omitted, time: .shortened))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if result.pendingFolderCreations > 0 {
+                    Text("\(result.pendingFolderCreations.formatted()) folders to create")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if mirror, let reason = result.mirrorBlockedReason {
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
             Spacer()
+            Button("Recover Versions…", action: onRecover)
+                .disabled(running)
             Button {
                 onCompare()
             } label: {
                 Label("Compare Again", systemImage: "arrow.clockwise")
             }
+            .disabled(running)
             primaryButtons
         }
         .padding(.horizontal, 16)
@@ -151,11 +233,11 @@ struct CompareView: View {
                 Button("Review and Mirror…", action: onMirror)
                     .buttonStyle(.borderedProminent)
                     .disabled(!result.mirrorReady || running)
-                    .help(result.mirrorBlockedReason ?? "Check the \(removals.formatted()) files Mirror moves to \(PairRules.reserved), then run it")
+                    .help(result.mirrorBlockedReason ?? "Review the \(removals.formatted()) files that will move to \(PairRules.reserved)")
             } else {
-                Button("Mirror Now", action: onUpdate)
+                Button("Mirror Now", action: onMirror)
                     .buttonStyle(.borderedProminent)
-                    .disabled(running || result.tallies.upload.files == 0)
+                    .disabled(running || !result.hasUpdates || !result.mirrorReady)
             }
         } else {
             if removals > 0 {
@@ -165,19 +247,34 @@ struct CompareView: View {
             }
             Button("Update Now", action: onUpdate)
                 .buttonStyle(.borderedProminent)
-                .disabled(running || result.tallies.upload.files == 0)
+                .disabled(running || !result.hasUpdates)
         }
     }
 
-    private func filtered(_ nodes: [CompareNode]) -> [CompareNode] {
+    private func refreshRows() {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        rows = filtered(result.root.children ?? [], search: search)
+    }
+
+    private func row(_ id: CompareNode.ID, in nodes: [CompareNode]) -> CompareNode? {
+        for node in nodes {
+            if node.id == id { return node }
+            if let children = node.children, let match = row(id, in: children) { return match }
+        }
+        return nil
+    }
+
+    private func filtered(_ nodes: [CompareNode], search: String) -> [CompareNode] {
         nodes.compactMap { node in
-            guard node.isFolder else { return node }
-            guard showSame || node.tallies.hasDifferences else { return nil }
-            var copy = node
-            if let children = node.children {
-                let kept = filtered(children)
-                copy.children = kept.isEmpty ? nil : kept
+            let pathMatches = search.isEmpty || node.path.localizedStandardContains(search)
+            if let status = node.status {
+                return pathMatches && (selectedStatus.map { $0 == status } ?? (status != .same)) ? node : nil
             }
+            let kept = filtered(node.children ?? [], search: search)
+            let tallyMatches = selectedStatus.map { node.tallies[$0].files > 0 } ?? node.tallies.hasDifferences
+            guard !kept.isEmpty || (pathMatches && tallyMatches) else { return nil }
+            var copy = node
+            copy.children = kept.isEmpty ? nil : kept
             return copy
         }
     }
@@ -241,7 +338,9 @@ struct SummaryChip: View {
                 Text(Format.count(tally.files))
                     .font(.headline)
                     .monospacedDigit()
-                Text(status == .same ? status.title(mirror: mirror) : "\(status.title(mirror: mirror)) · \(Format.bytes(tally.bytes))")
+                Text(status == .same || status == .newerOnDrive
+                     ? status.title(mirror: mirror)
+                     : "\(status.title(mirror: mirror)) · \(Format.bytes(tally.bytes))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -272,9 +371,16 @@ struct MirrorReviewSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Mirror “\(review.pair.displayName)”")
                         .font(.title2.weight(.semibold))
-                    Text("Uploads new and changed files, then moves these \(Format.count(Int64(review.result.removals.count))) files (\(Format.bytes(review.result.tallies.onlyOnDrive.bytes))) out of “\(review.pair.destination)” because they're no longer on your Mac.")
+                    Text("Mirror uploads differing Mac copies and moves these \(Format.count(Int64(review.result.removals.count))) Drive-only files (\(Format.bytes(review.result.tallies.onlyOnDrive.bytes))) out of “\(review.pair.destination)”.")
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Nothing is deleted outright. Each file moves to “\(PairRules.backupPath(for: review.pair.destination))” in your Drive. If the list changes before the run starts, DriveSync stops and asks you to compare again.")
+                    if review.pair.mode == .update, review.result.tallies.newerOnDrive.files > 0 {
+                        let newer = review.result.tallies.newerOnDrive.files.formatted()
+                        Text("Mirror can also replace \(newer) newer Drive copies with the Mac versions.")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("Find archived copies in Recover Versions under “\(PairRules.reserved)”. If the removal list changes before the run starts, compare again to review the new list.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

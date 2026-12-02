@@ -14,7 +14,7 @@ let package = Package(
             linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("Security")]
         ),
         .executableTarget(name: "DriveSync", dependencies: ["DriveSyncCore"]),
-        .testTarget(name: "DriveSyncCoreTests", dependencies: ["DriveSyncCore"]),
+        .testTarget(name: "DriveSyncCoreTests", dependencies: ["DriveSyncCore", "DriveSync"]),
     ],
     swiftLanguageModes: [.v5]
 )

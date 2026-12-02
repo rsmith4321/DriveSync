@@ -2,13 +2,14 @@ import CryptoKit
 import Foundation
 
 public enum ItemStatus: String, Codable, Sendable, CaseIterable {
-    case new, changed, same, onlyOnDrive
+    case new, changed, same, newerOnDrive, onlyOnDrive
 
     public var label: String {
         switch self {
         case .new: "New"
         case .changed: "Changed"
         case .same: "Same"
+        case .newerOnDrive: "Newer on Drive"
         case .onlyOnDrive: "Only on Drive"
         }
     }
@@ -22,24 +23,32 @@ public struct Tally: Codable, Hashable, Sendable {
 
 public struct StatusTallies: Codable, Hashable, Sendable {
     public var new = Tally(), changed = Tally(), same = Tally(), onlyOnDrive = Tally()
+    public var newerOnDrive = Tally()
     public init() {}
 
     public subscript(status: ItemStatus) -> Tally {
         get {
-            switch status { case .new: new; case .changed: changed; case .same: same; case .onlyOnDrive: onlyOnDrive }
+            switch status {
+            case .new: new
+            case .changed: changed
+            case .same: same
+            case .newerOnDrive: newerOnDrive
+            case .onlyOnDrive: onlyOnDrive
+            }
         }
         set {
             switch status {
             case .new: new = newValue
             case .changed: changed = newValue
             case .same: same = newValue
+            case .newerOnDrive: newerOnDrive = newValue
             case .onlyOnDrive: onlyOnDrive = newValue
             }
         }
     }
 
     public var upload: Tally { Tally(files: new.files + changed.files, bytes: new.bytes + changed.bytes) }
-    public var hasDifferences: Bool { new.files + changed.files + onlyOnDrive.files > 0 }
+    public var hasDifferences: Bool { new.files + changed.files + newerOnDrive.files + onlyOnDrive.files > 0 }
 }
 
 /// One folder or file in the Compare tree. Files that are the same on both sides are
@@ -62,6 +71,9 @@ public struct CompareResult: Hashable, Sendable {
     public var date: Date
     public var root: CompareNode
     public var tallies: StatusTallies { root.tallies }
+    public var pendingFolderCreations: Int
+    public var googleDriveLimit: GoogleDriveLimit?
+    public var hasUpdates: Bool { tallies.upload.files > 0 || pendingFolderCreations > 0 }
     /// Drive files that a Mirror would move to `_Replaced`, in order.
     public var removals: [String]
     public var removalDigest: String
@@ -79,6 +91,18 @@ struct PairOutcome {
     var errors: [String] = []
 }
 
+private enum CompareInterruption: LocalizedError {
+    case cancelled(TransferProgress), timeLimit(TransferProgress), rateLimited(TransferProgress)
+
+    var errorDescription: String? {
+        switch self {
+        case .cancelled: "Compare was stopped."
+        case .timeLimit: "The time limit was reached while comparing the folders."
+        case .rateLimited(let progress): progress.googleDriveLimit?.description ?? "Google Drive limited this comparison."
+        }
+    }
+}
+
 public enum Engine {
     static let maxMirrorRemovals = 10_000
     /// A Mirror run nobody reviewed (nightly, Back Up Now, the command line) removes at most
@@ -88,14 +112,15 @@ public enum Engine {
 
     public static let defaultExcludes = [
         "- .DS_Store", "- ._*", "- Icon?", "- .Spotlight-V100/**", "- .Trashes/**", "- .fseventsd/**",
-        "- .TemporaryItems/**", "- /\(PairRules.reserved)/**",
+        "- .TemporaryItems/**", "- .drivesync-restore-*/**", "- /\(PairRules.reserved)/**",
     ]
 
     static func escapeGlob(_ text: String) -> String {
+        let metacharacters = "*?[]{}\\".unicodeScalars
         var out = ""
-        for ch in text {
-            if "*?[]{}\\".contains(ch) { out.append("\\") }
-            out.append(ch)
+        for scalar in text.unicodeScalars {
+            if metacharacters.contains(scalar) { out.append("\\") }
+            out.unicodeScalars.append(scalar)
         }
         return out
     }
@@ -103,13 +128,19 @@ public enum Engine {
     public static func filterRules(for pair: FolderPair) -> [String] {
         var rules = defaultExcludes + pair.filters
         if !pair.includeSubfolders.isEmpty {
+            if pair.filters.contains(where: { $0.hasPrefix("+ ") }) {
+                // rclone uses the first matching rule. Establish the folder boundary before
+                // evaluating custom includes, which otherwise also match outside the picks.
+                let outside = SubfolderScope(names: pair.includeSubfolders).outsidePattern
+                rules = ["- /*", "- /{{\(outside)}}/**"] + rules
+            }
             rules += pair.includeSubfolders.sorted().map { "+ /\(escapeGlob($0))/**" }
             rules.append("- *")
         }
         return rules
     }
 
-    static func commonArguments(_ profile: Profile, logLevel: String = "INFO") -> [String] {
+    static func commonArguments(_ profile: Profile, logLevel: String = "DEBUG") -> [String] {
         [
             "--config", Rclone.emptyConfig,
             "--use-json-log", "--log-level", logLevel,
@@ -128,9 +159,16 @@ public enum Engine {
         try Connections.environment(for: pair.remote)
     }
 
+    static func comparisonArguments(_ pair: FolderPair, mode: SyncMode) -> [String] {
+        var args = mode == .update ? ["--update"] : []
+        if pair.compareByChecksum { args.append("--checksum") }
+        return args
+    }
+
     // MARK: Compare
 
     public static func compare(_ pair: FolderPair, profile: Profile,
+                               mode: SyncMode? = nil, deadline: Date? = nil,
                                control: @escaping () -> RunControl = { .run },
                                progress: (TransferProgress) -> Void = { _ in }) throws -> CompareResult {
         try PairRules.validate(pair)
@@ -139,30 +177,53 @@ public enum Engine {
         let combined = FileManager.default.temporaryDirectory.appendingPathComponent("drivesync-\(UUID().uuidString).txt")
         defer { JSON.remove(combined) }
         var sizes: [String: Int64] = [:]
+        var newerOnDrive = Set<String>()
+        var foldersToCreate = Set<String>()
         var removalRecords = 0
         var duplicates = false
         var log = LogReader()
+        let effectiveMode = mode ?? pair.mode
         let args = ["sync", pair.source, target(pair), "--dry-run", "--combined", combined.path]
-            + commonArguments(profile, logLevel: "NOTICE")
+            // rclone reports a newer destination as a combined-file match. Its debug
+            // record is what distinguishes that protection from identical content.
+            + commonArguments(profile)
+            + comparisonArguments(pair, mode: effectiveMode)
             + filterRules(for: pair).flatMap { ["--filter", $0] }
-        let result = try Rclone.stream(args, environment: env, control: control, onPauseChange: { _ in }, onRecord: { record in
+        let result = try Rclone.stream(args, environment: env, control: control, onPauseChange: { reason in
+            log.progress.paused = reason != nil
+            log.progress.pauseReason = reason
+            progress(log.progress)
+        }, onRecord: { record in
+            let previousLimit = log.progress.googleDriveLimit
             log.observe(record)
-            if record["stats"] != nil { progress(log.progress) }
-            let message = (record["msg"] as? String ?? "").lowercased()
-            if message.contains("duplicate object") || message.contains("duplicate directory") { duplicates = true }
-            guard let skipped = record["skipped"] as? String, let object = record["object"] as? String else { return }
+            if record["stats"] != nil || log.progress.googleDriveLimit != previousLimit { progress(log.progress) }
+            let message = record["msg"] as? String ?? ""
+            if message.hasPrefix("Duplicate object found in ") || message.hasPrefix("Duplicate directory found in ") {
+                duplicates = true
+            }
+            guard let object = record["object"] as? String else { return }
+            if message == "Destination is newer than source, skipping" { newerOnDrive.insert(object) }
+            guard let skipped = record["skipped"] as? String else { return }
+            if skipped == "make directory", !object.isEmpty { foldersToCreate.insert(object) }
             let size = (record["size"] as? NSNumber)?.int64Value ?? 0
             if skipped == "copy" || skipped == "delete" { sizes[object] = size }
             if skipped == "delete" { removalRecords += 1 }
-        }, stillValid: { try SourceCheck.verify(pair) })
-        if result.cancelled { throw fail("Compare was stopped.") }
+        }, deadline: deadline, stillValid: { try SourceCheck.verify(pair) })
+        log.finish()
+        if result.timedOut { throw CompareInterruption.timeLimit(log.progress) }
+        if result.cancelled { throw CompareInterruption.cancelled(log.progress) }
+        if result.status != 0, log.endedRateLimited { throw CompareInterruption.rateLimited(log.progress) }
         guard result.status == 0 else {
             throw fail(log.diagnostic ?? "Compare couldn't finish (rclone exit \(result.status)). Check the connection and folders.")
         }
-        return try buildResult(pair: pair, combined: combined, sizes: sizes, removalRecords: removalRecords, duplicates: duplicates)
+        return try buildResult(pair: pair, combined: combined, sizes: sizes, newerOnDrive: newerOnDrive,
+                               pendingFolderCreations: foldersToCreate.count,
+                               removalRecords: removalRecords, duplicates: duplicates, googleDriveLimit: log.progress.googleDriveLimit)
     }
 
-    static func buildResult(pair: FolderPair, combined: URL, sizes: [String: Int64], removalRecords: Int, duplicates: Bool) throws -> CompareResult {
+    static func buildResult(pair: FolderPair, combined: URL, sizes: [String: Int64], newerOnDrive: Set<String>,
+                            pendingFolderCreations: Int, removalRecords: Int, duplicates: Bool,
+                            googleDriveLimit: GoogleDriveLimit?) throws -> CompareResult {
         let builder = TreeBuilder(name: pair.displayName, path: "")
         var removals: [String] = []
         guard let handle = FileHandle(forReadingAtPath: combined.path) else {
@@ -181,7 +242,7 @@ public enum Engine {
             switch line.first {
             case "+": status = .new
             case "*": status = .changed
-            case "=": status = .same
+            case "=": status = newerOnDrive.contains(path) ? .newerOnDrive : .same
             case "-": status = .onlyOnDrive; removals.append(path)
             case "!": throw fail("rclone couldn't compare one or more files. Try Compare again.")
             default: throw fail("Compare found an entry it doesn't understand.")
@@ -211,17 +272,18 @@ public enum Engine {
             blocked = "Some file names couldn't be matched exactly, so Mirror is off for this pair."
         } else if removals.count > maxMirrorRemovals {
             blocked = "More than \(maxMirrorRemovals.formatted()) files would be removed. Mirror is off to protect the archive; check that the right folder is selected."
-        } else if !removals.isEmpty && root.tallies.same.files + root.tallies.upload.files == 0 {
+        } else if !removals.isEmpty && root.tallies.same.files + root.tallies.newerOnDrive.files + root.tallies.upload.files == 0 {
             blocked = "The local folder looks empty, so Mirror would remove everything on Drive. Check that the right folder and drive are connected."
         }
-        return CompareResult(pairID: pair.id, date: Date(), root: root, removals: removals,
+        return CompareResult(pairID: pair.id, date: Date(), root: root, pendingFolderCreations: pendingFolderCreations,
+                             googleDriveLimit: googleDriveLimit, removals: removals,
                              removalDigest: digest(pair: pair, removals: removals),
                              mirrorReady: blocked == nil, mirrorBlockedReason: blocked)
     }
 
     static func digest(pair: FolderPair, removals: [String]) -> String {
         var hasher = SHA256()
-        for part in [pair.id.uuidString, pair.source, pair.remote, pair.destination] + filterRules(for: pair) {
+        for part in [pair.id.uuidString, pair.source, pair.remote, pair.destination, String(pair.compareByChecksum)] + filterRules(for: pair) {
             hasher.update(data: Data(part.utf8)); hasher.update(data: Data([0]))
         }
         for path in removals { hasher.update(data: Data(path.utf8)); hasher.update(data: Data([1])) }
@@ -237,8 +299,23 @@ public enum Engine {
         let env = try environment(pair)
         var removals: [String] = []
         var heldBack: String?
+        var earlier = TransferProgress()
         if mode == .mirror {
-            let fresh = try compare(pair, profile: profile, control: control, progress: progress)
+            let fresh: CompareResult
+            do {
+                fresh = try compare(pair, profile: profile, mode: .mirror, deadline: deadline,
+                                    control: control, progress: progress)
+            } catch let reason as CompareInterruption {
+                switch reason {
+                case .timeLimit(let progress):
+                    return PairOutcome(state: .timeLimit, message: reason.localizedDescription, progress: progress)
+                case .cancelled(let progress):
+                    return PairOutcome(state: .cancelled, message: "Stopped.", progress: progress)
+                case .rateLimited(let progress):
+                    return PairOutcome(state: .quota, message: reason.localizedDescription, progress: progress)
+                }
+            }
+            earlier.googleDriveLimit = fresh.googleDriveLimit
             if let approvedDigest {
                 guard fresh.mirrorReady else { throw fail(fresh.mirrorBlockedReason ?? "Mirror is off for this pair.") }
                 guard fresh.removalDigest == approvedDigest else {
@@ -253,17 +330,20 @@ public enum Engine {
                 removals = fresh.removals
             }
         }
-        let backup = "\(pair.remote):\(PairRules.backupPath(for: pair.destination))"
+        let backup = "\(pair.remote):\(PairRules.versionBackupPath(for: pair.destination))"
         var args = ["copy", pair.source, target(pair), "--backup-dir", backup] + commonArguments(profile)
+            + comparisonArguments(pair, mode: mode)
             + filterRules(for: pair).flatMap { ["--filter", $0] }
         if let deadline {
-            let seconds = Int(deadline.timeIntervalSinceNow)
-            if seconds < 1 {
-                return PairOutcome(state: .timeLimit, message: "The time limit was reached before this pair started.", progress: TransferProgress())
+            let milliseconds = Int(deadline.timeIntervalSinceNow * 1_000)
+            if milliseconds < 1 {
+                return PairOutcome(state: .timeLimit, message: "The time limit was reached before this pair started.", progress: earlier)
             }
-            args += ["--max-duration", "\(seconds)s", "--cutoff-mode", "soft"]
+            args += ["--max-duration", "\(milliseconds)ms", "--cutoff-mode", "soft"]
         }
-        var outcome = try step(args, env: env, pair: pair, control: control, progress: progress)
+        var outcome = try step(args, env: env, pair: pair, deadline: deadline, allowOverrun: true,
+                               control: control) { progress(earlier.adding($0)) }
+        outcome.progress = earlier.adding(outcome.progress)
         if outcome.state == .complete, let heldBack {
             outcome.state = .failed
             outcome.message = "New and changed files uploaded, but nothing was removed from Drive. \(heldBack)"
@@ -280,7 +360,8 @@ public enum Engine {
         let first = outcome
         let syncArgs = ["sync", pair.source, target(pair), "--files-from0", list.path, "--delete-after",
                         "--max-delete", String(removals.count), "--backup-dir", backup] + commonArguments(profile)
-        var second = try step(syncArgs, env: env, pair: pair, control: control) { next in
+            + comparisonArguments(pair, mode: .mirror)
+        var second = try step(syncArgs, env: env, pair: pair, deadline: deadline, control: control) { next in
             progress(first.progress.adding(next))
         }
         second.progress = first.progress.adding(second.progress)
@@ -292,6 +373,7 @@ public enum Engine {
     }
 
     private static func step(_ args: [String], env: [String: String], pair: FolderPair,
+                             deadline: Date?, allowOverrun: Bool = false,
                              control: @escaping () -> RunControl, progress: @escaping (TransferProgress) -> Void) throws -> PairOutcome {
         var log = LogReader()
         let result = try Rclone.stream(args, environment: env, control: control, onPauseChange: { reason in
@@ -299,20 +381,22 @@ public enum Engine {
             log.progress.pauseReason = reason
             progress(log.progress)
         }, onRecord: { record in
+            let previousLimit = log.progress.googleDriveLimit
             log.observe(record)
-            if record["stats"] != nil { progress(log.progress) }
-        }, stillValid: { try SourceCheck.verify(pair) })
+            if record["stats"] != nil || log.progress.googleDriveLimit != previousLimit { progress(log.progress) }
+        }, deadline: deadline, allowOverrun: allowOverrun, stillValid: { try SourceCheck.verify(pair) })
+        log.finish()
         var outcome = PairOutcome(state: .complete, progress: log.progress, uploadedFiles: log.copiedFiles,
                                   uploadedBytes: log.copiedBytes, removedFiles: log.deletedFiles, errors: log.errors)
         if result.cancelled {
             outcome.state = .cancelled
             outcome.message = "Stopped."
-        } else if result.status == 10 || log.durationLimit {
+        } else if result.timedOut || result.status == 10 || log.durationLimit {
             outcome.state = .timeLimit
             outcome.message = "The time limit was reached. The next run continues where this one stopped."
-        } else if log.quota {
+        } else if result.status != 0, log.endedRateLimited {
             outcome.state = .quota
-            outcome.message = "Google's daily upload limit (750 GB) was reached."
+            outcome.message = log.progress.googleDriveLimit?.description
         } else if result.status != 0 {
             outcome.state = .failed
             outcome.message = log.diagnostic ?? "Some files didn't upload (rclone exit \(result.status)). The next run tries them again."
@@ -321,20 +405,61 @@ public enum Engine {
     }
 
     /// Counts what is still waiting to upload (a dry run), for the morning report.
-    static func remaining(_ pair: FolderPair, profile: Profile, control: @escaping () -> RunControl) throws -> Tally {
+    static func remaining(_ pair: FolderPair, profile: Profile, mode: SyncMode? = nil, deadline: Date? = nil,
+                          control: @escaping () -> RunControl) throws -> Tally {
+        try PairRules.validate(pair)
         try SourceCheck.verify(pair)
         let env = try environment(pair)
         var tally = Tally()
         let args = ["copy", pair.source, target(pair), "--dry-run"] + commonArguments(profile, logLevel: "NOTICE")
+            + comparisonArguments(pair, mode: mode ?? pair.mode)
             + filterRules(for: pair).flatMap { ["--filter", $0] }
         let result = try Rclone.stream(args, environment: env, control: control, onPauseChange: { _ in }, onRecord: { record in
             if record["skipped"] as? String == "copy" {
                 tally.files += 1
                 tally.bytes += (record["size"] as? NSNumber)?.int64Value ?? 0
             }
-        })
-        guard result.status == 0, !result.cancelled else { throw fail("Couldn't count the remaining files.") }
+        }, deadline: deadline, stillValid: { try SourceCheck.verify(pair) })
+        guard result.status == 0, !result.cancelled, !result.timedOut else { throw fail("Couldn't count the remaining files.") }
         return tally
+    }
+}
+
+/// Builds a RE2 expression that matches a first path component outside the selected folders.
+/// RE2 has no negative lookahead. At each prefix, a nonmatching next scalar leaves the scope,
+/// and a shorter name is outside the scope unless that prefix is itself a selected name.
+private final class SubfolderScope {
+    private var selected = false
+    private var children: [Unicode.Scalar: SubfolderScope] = [:]
+
+    private init() {}
+
+    convenience init(names: [String]) {
+        self.init()
+        for name in names {
+            var node = self
+            for scalar in name.unicodeScalars {
+                let child = node.children[scalar] ?? SubfolderScope()
+                node.children[scalar] = child
+                node = child
+            }
+            node.selected = true
+        }
+    }
+
+    var outsidePattern: String {
+        let scalars = children.keys.sorted()
+        func literal(_ scalar: Unicode.Scalar) -> String {
+            "\\x{\(String(scalar.value, radix: 16))}"
+        }
+        let forbidden = scalars.map(literal).joined()
+        var choices = ["[^/\(forbidden)][^/]*"]
+        for scalar in scalars {
+            guard let child = children[scalar] else { continue }
+            choices.append("\(literal(scalar))\(child.outsidePattern)")
+        }
+        let expression = "(?:\(choices.joined(separator: "|")))"
+        return selected ? expression : expression + "?"
     }
 }
 
@@ -391,7 +516,7 @@ final class TreeBuilder {
 /// Turns rclone's JSON log records into progress, counts and plain-language errors.
 struct LogReader {
     var progress = TransferProgress()
-    var quota = false
+    var endedRateLimited = false
     var durationLimit = false
     var diagnostic: String?
     var errors: [String] = []
@@ -399,12 +524,26 @@ struct LogReader {
     var copiedBytes: Int64 = 0
     var deletedFiles: Int64 = 0
 
-    mutating func observe(_ record: [String: Any]) {
+    /// Used by read-only Drive commands that capture stderr rather than stream progress.
+    static func googleLimitMessage(in stderr: Data) -> String? {
+        var log = LogReader()
+        for line in stderr.split(separator: 0x0A) {
+            guard let parsed = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
+            log.observe(parsed)
+        }
+        return log.endedRateLimited ? log.progress.googleDriveLimit?.description : nil
+    }
+
+    mutating func observe(_ record: [String: Any], now: Date = Date()) {
         if let stats = record["stats"] as? [String: Any] {
-            let paused = progress.paused, reason = progress.pauseReason
+            let previous = progress
             progress = Self.progress(from: stats)
-            progress.paused = paused
-            progress.pauseReason = reason
+            progress.paused = previous.paused
+            progress.pauseReason = previous.pauseReason
+            progress.googleDriveLimit = previous.googleDriveLimit
+            if progress.bytes > previous.bytes || progress.checks > previous.checks || progress.transfers > previous.transfers {
+                progress.googleDriveLimit?.retrying = false
+            }
         }
         let message = (record["msg"] as? String) ?? ""
         let lower = message.lowercased()
@@ -417,20 +556,72 @@ struct LogReader {
         if level == "info", object != nil, lower == "moved into backup dir" || lower == "deleted" {
             deletedFiles += 1
         }
-        if lower.contains("max transfer duration reached") || lower.contains("max duration reached") {
+        let isError = ["error", "critical", "fatal"].contains(level)
+        if isError && (lower.contains("max transfer duration reached") || lower.contains("max duration reached")) {
             durationLimit = true
         }
-        guard ["error", "critical", "fatal"].contains(level) else { return }
-        if lower.contains("upload limit") || lower.contains("uploadlimitexceeded") || lower.contains("userratelimitexceeded") {
-            quota = true
+        let finalFailure = level == "notice" && object == nil
+            && ["failed to copy:", "failed to copy with ", "failed to sync:", "failed to sync with "].contains { lower.hasPrefix($0) }
+        let pacerRetry = level == "debug" && object == "pacer" && lower.hasPrefix("low level retry ")
+        if isError || finalFailure || pacerRetry, let kind = Self.rateLimitKind(lower) {
+            let previous = progress.googleDriveLimit
+            let reportedKind: GoogleDriveLimit.Kind = previous?.kind == .uploadLimit ? .uploadLimit : kind
+            let limit = GoogleDriveLimit(kind: reportedKind,
+                                         firstSeenAt: previous?.firstSeenAt ?? now, lastSeenAt: now,
+                                         retrying: !finalFailure && reportedKind == .requestRate)
+            progress.googleDriveLimit = limit
+            if isError || finalFailure { endedRateLimited = true }
             return
         }
-        let plain = Self.plain(lower)
+        if finalFailure { endedRateLimited = false }
+        guard isError else { return }
+        let provider = Self.providerDiagnostic(lower)
+        let plain = Self.plain(lower) ?? provider
+        if plain != nil { endedRateLimited = false }
         if diagnostic == nil, let plain { diagnostic = plain }
         if errors.count < 50 {
-            let line = [object.map { "“\($0)”" }, plain ?? Self.trimmed(message)].compactMap { $0 }.joined(separator: ": ")
+            let context = provider == nil ? object.map { "“\($0)”" } : nil
+            let line = [context, plain ?? Self.trimmed(message)].compactMap { $0 }.joined(separator: ": ")
             if !errors.contains(line) { errors.append(line) }
         }
+    }
+
+    mutating func finish() {
+        progress.googleDriveLimit?.retrying = false
+    }
+
+    private static func rateLimitKind(_ lower: String) -> GoogleDriveLimit.Kind? {
+        let otherFailures = ["storagequotaexceeded", "storage quota", "quotaexceeded", "dailylimitexceeded",
+                             "teamdrivefilelimitexceeded", "insufficientpermissions", "insufficientfilepermissions",
+                             "invalid_grant", "invalid credentials"]
+        guard !otherFailures.contains(where: { lower.contains($0) }) else { return nil }
+        func includesError(_ prefix: String) -> Bool {
+            lower.hasPrefix(prefix) || lower.contains(": " + prefix) || lower.contains("(error " + prefix)
+        }
+        if includesError("googleapi: error 403:") {
+            if lower.contains("uploadlimitexceeded") || lower.hasPrefix("received upload limit error:") &&
+                (lower.contains("userratelimitexceeded") || lower.contains("ratelimitexceeded")) {
+                return .uploadLimit
+            }
+            if lower.contains("ratelimitexceeded") || lower.contains("rate limit exceeded") {
+                return .requestRate
+            }
+        }
+        if ["googleapi: error 429:", "http error 429", "http 429", "429 too many requests",
+            "429 (too many requests)", "status code: 429"].contains(where: includesError) {
+            return .requestRate
+        }
+        return nil
+    }
+
+    private static func providerDiagnostic(_ lower: String) -> String? {
+        if lower.contains("googleapi: error 401") || lower.contains("oauth2:") {
+            return "Google sign-in needs attention. Reconnect this Google Drive account in Connections."
+        }
+        if lower.contains("googleapi:") {
+            return "Google Drive rejected the request. Check the connection and permissions, then try again."
+        }
+        return nil
     }
 
     static func trimmed(_ message: String) -> String {
@@ -445,6 +636,12 @@ struct LogReader {
         }
         if lower.contains("storagequotaexceeded") || lower.contains("storage quota") {
             return "Google Drive is full. Free up space or add storage, then run again."
+        }
+        if lower.contains("teamdrivefilelimitexceeded") || lower.hasPrefix("received shared drive file limit error:") {
+            return "This shared Drive has reached its file limit. Choose another destination or free up space for more files."
+        }
+        if lower.contains("quotaexceeded") || lower.contains("dailylimitexceeded") || lower.contains("downloadquotaexceeded") {
+            return "Google Drive reported a quota error that needs attention."
         }
         if lower.contains("permission denied") || lower.contains("operation not permitted") {
             return "DriveSync couldn't read a file on the Mac. Check Full Disk Access in System Settings → Privacy & Security."

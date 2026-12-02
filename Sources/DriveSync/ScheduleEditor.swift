@@ -41,7 +41,7 @@ struct ScheduleEditor: View {
                             Text("Time limit: \(Int(hours)) hours")
                         }
                     }
-                    Text("Files already uploading finish first. Whatever is left continues the next night. If Google's 750 GB daily upload limit is reached, DriveSync pauses and tries again every 2 hours.")
+                    Text("Files already uploading can finish first. If Google Drive limits a backup, Activity shows the reason and the next retry time.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }

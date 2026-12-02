@@ -53,9 +53,18 @@ final class AppModel {
         }
     }
 
+    deinit {
+        timer?.invalidate()
+    }
+
     func reload() {
         do {
-            profiles = try ProfileStore.all()
+            let updatedProfiles = try ProfileStore.all()
+            let updatedPairs = Dictionary(updatedProfiles.flatMap(\.pairs).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for pair in profiles.flatMap(\.pairs) where pair != updatedPairs[pair.id] {
+                cancelCompare(pair.id)
+            }
+            profiles = updatedProfiles
             connections = try Connections.all()
         } catch {
             alert = error.localizedDescription
@@ -67,6 +76,9 @@ final class AppModel {
         let next = RunStore.status()
         if next != status {
             let finished = status?.state.isActive == true && next?.state.isActive != true
+            if let next, next.id != status?.id || finished {
+                for pair in next.pairs { cancelCompare(pair.id) }
+            }
             status = next
             if finished || history.first?.id != next?.id { history = RunStore.history() }
         }
@@ -113,7 +125,6 @@ final class AppModel {
     func delete(_ profile: Profile) {
         do {
             try ProfileStore.delete(profile.id)
-            for pair in profile.pairs { compares[pair.id] = nil }
             reload()
             selection = profiles.first.map { .profile($0.id) } ?? .connections
         } catch {
@@ -132,9 +143,25 @@ final class AppModel {
         }
     }
 
+    func startReviewedMirror(_ profile: Profile, pair: FolderPair, result: CompareResult) {
+        do {
+            guard let current = try ProfileStore.load(profile.id), current.pairs.contains(pair),
+                  case .done(let latest) = compares[pair.id], latest.date == result.date,
+                  latest.removalDigest == result.removalDigest, latest.mirrorReady else {
+                reload()
+                alert = "The folder pair or preview changed. Compare again before running Mirror."
+                return
+            }
+            start(current, mode: .mirror, onlyPair: pair.id, approvals: [pair.id: result.removalDigest])
+        } catch {
+            alert = error.localizedDescription
+        }
+    }
+
     func pause() { perform { try RunStore.pause() } }
     func resume() { perform { try RunStore.resume() } }
     func stop() { perform { try RunStore.cancel() } }
+    func cancelRetry(for profileID: UUID) { perform { try RunStore.cancel(profileID: profileID) } }
 
     private func perform(_ action: () throws -> Void) {
         do { try action(); refreshStatus() } catch { alert = error.localizedDescription }
@@ -143,6 +170,7 @@ final class AppModel {
     // MARK: Compare
 
     func compare(_ pair: FolderPair, in profile: Profile) {
+        guard !isRunning else { return }
         compareCancels[pair.id]?.cancelled = true
         let box = CancelBox()
         compareCancels[pair.id] = box
@@ -159,23 +187,50 @@ final class AppModel {
                 await MainActor.run {
                     guard !box.cancelled else { return }
                     self.compares[id] = .done(result)
+                    self.compareCancels[id] = nil
                 }
             } catch {
                 await MainActor.run {
                     guard !box.cancelled else { return }
                     self.compares[id] = .failed(error.localizedDescription)
+                    self.compareCancels[id] = nil
                 }
             }
         }
     }
 
     func cancelCompare(_ pairID: UUID) {
-        compareCancels[pairID]?.cancelled = true
+        compareCancels.removeValue(forKey: pairID)?.cancelled = true
         compares[pairID] = nil
     }
 
     func compareAll(_ profile: Profile) {
         for pair in profile.pairs { compare(pair, in: profile) }
+    }
+
+    func excludeFromCompare(_ node: CompareNode, pair: FolderPair, profileID: UUID) {
+        refreshStatus()
+        guard !isRunning else {
+            alert = "Wait for the current backup before excluding a file or folder."
+            return
+        }
+        do {
+            let rule = try Engine.exclusionRule(for: node.path, folder: node.isFolder)
+            guard var current = try ProfileStore.load(profileID),
+                  let index = current.pairs.firstIndex(of: pair) else {
+                reload()
+                alert = "The folder pair changed. Compare again before adding an exclusion."
+                return
+            }
+            current.pairs[index].filters.removeAll { $0 == rule }
+            current.pairs[index].filters.insert(rule, at: 0)
+            if save(current), let saved = profile(profileID),
+               let updatedPair = saved.pairs.first(where: { $0.id == pair.id }) {
+                compare(updatedPair, in: saved)
+            }
+        } catch {
+            alert = error.localizedDescription
+        }
     }
 
     func isComparing(_ profile: Profile) -> Bool {

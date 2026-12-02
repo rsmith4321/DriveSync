@@ -35,13 +35,13 @@ final class SleepAssertion {
 }
 
 enum Notifier {
-    static func post(title: String, body: String) {
+    static func post(title: String, body: String, id: String = UUID().uuidString) {
         // Only an app bundle can post notifications (not `swift run` builds).
         guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         let done = DispatchSemaphore(value: 0)
         UNUserNotificationCenter.current().add(request) { _ in done.signal() }
         _ = done.wait(timeout: .now() + 5)
@@ -49,6 +49,110 @@ enum Notifier {
 }
 
 enum Spawn {
+    private struct EngineProcess: Codable {
+        var pid: pid_t
+        var stamp: String
+        var owner: pid_t
+        var ownerStamp: String
+    }
+
+    private static var engineURL: URL {
+        get throws { try Paths.directory("runtime").appendingPathComponent("engine.json") }
+    }
+
+    static var protectsEngine: Bool {
+        guard let command = CommandLine.arguments.dropFirst().first else { return false }
+        return ["run", "__worker", "__nightly", "__retry"].contains(command)
+    }
+
+    /// Terminate rclone when an executing backup disappears, including after SIGKILL.
+    /// Start times keep the watcher from signaling a process that later reused a PID.
+    static func protectEngine(_ engine: Process) throws {
+        guard engine.isRunning else { throw fail("DriveSync couldn't start the upload process.") }
+        let owner = getpid()
+        let child = engine.processIdentifier
+        guard let ownerStamp = processStamp(owner) else { throw fail("DriveSync couldn't monitor the upload process.") }
+        guard let childStamp = processStamp(child) else { throw fail("DriveSync couldn't monitor the upload process.") }
+        try JSON.write(EngineProcess(pid: child, stamp: childStamp, owner: owner, ownerStamp: ownerStamp), to: engineURL)
+        try detached(["__engine-watch", String(owner), ownerStamp, String(child), childStamp])
+    }
+
+    static func untrackEngine(_ pid: pid_t) {
+        guard let url = try? engineURL, let child = try? JSON.read(EngineProcess.self, at: url),
+              child.pid == pid else { return }
+        JSON.remove(url)
+    }
+
+    static var hasRunningEngine: Bool {
+        guard let child = try? JSON.read(EngineProcess.self, at: engineURL) else { return false }
+        return processStamp(child.pid) == child.stamp
+    }
+
+    /// Covers a worker that disappears before it can launch its exit watcher.
+    /// Only call under the run lock so a new worker cannot replace the lease.
+    static func reapAbandonedEngine() {
+        guard let child = try? JSON.read(EngineProcess.self, at: engineURL),
+              processStamp(child.owner) != child.ownerStamp else { return }
+        terminateEngine(child.pid, stamp: child.stamp)
+        if processStamp(child.pid) != child.stamp { untrackEngine(child.pid) }
+    }
+
+    static func watchEngine(_ arguments: [String]) -> Int32 {
+        guard arguments.count == 4, let owner = pid_t(arguments[0]), let child = pid_t(arguments[2]),
+              owner > 1, child > 1, owner != child else { return 2 }
+        let ownerStamp = arguments[1]
+        let childStamp = arguments[3]
+        let queue = kqueue()
+        defer { if queue >= 0 { close(queue) } }
+        var events = [owner, child].map {
+            kevent(ident: UInt($0), filter: Int16(EVFILT_PROC), flags: UInt16(EV_ADD | EV_ONESHOT),
+                   fflags: UInt32(NOTE_EXIT), data: 0, udata: nil)
+        }
+        var useQueue = queue >= 0 && kevent(queue, &events, Int32(events.count), nil, 0, nil) == 0
+        var ownerExited = false
+        while processStamp(child) == childStamp {
+            if ownerExited || processStamp(owner) != ownerStamp {
+                terminateEngine(child, stamp: childStamp)
+                return 0
+            }
+            if useQueue {
+                var event = kevent()
+                let count = kevent(queue, nil, 0, &event, 1, nil)
+                if count > 0 {
+                    if event.ident == UInt(child) { return 0 }
+                    ownerExited = event.ident == UInt(owner)
+                } else if count < 0 && errno != EINTR {
+                    useQueue = false
+                }
+            } else {
+                usleep(200_000)
+            }
+        }
+        return 0
+    }
+
+    private static func terminateEngine(_ child: pid_t, stamp: String) {
+        guard processStamp(child) == stamp else { return }
+        kill(child, SIGTERM)
+        // A suspended child needs to run to handle SIGTERM.
+        if processStamp(child) == stamp { kill(child, SIGCONT) }
+        let deadline = Date().addingTimeInterval(2)
+        while processStamp(child) == stamp, Date() < deadline { usleep(50_000) }
+        if processStamp(child) == stamp {
+            kill(child, SIGKILL)
+            // Recheck before granting a fresh worker permission to use the destination.
+            let killDeadline = Date().addingTimeInterval(1)
+            while processStamp(child) == stamp, Date() < killDeadline { usleep(50_000) }
+        }
+    }
+
+    private static func processStamp(_ pid: pid_t) -> String? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_status != SZOMB else { return nil }
+        return "\(info.pbi_start_tvsec).\(info.pbi_start_tvusec)"
+    }
+
     /// Starts this executable in its own session so it keeps running after the app quits.
     static func detached(_ arguments: [String]) throws {
         let path = Paths.executable.path

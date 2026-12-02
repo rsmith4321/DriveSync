@@ -1,11 +1,14 @@
 import AppKit
 import DriveSyncCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ConnectionsView: View {
     @Environment(AppModel.self) private var model
     @State private var connecting = false
     @State private var importing = false
+    @State private var showingGuide = false
+    @State private var connectAfterGuide = false
     @State private var removing: Connection?
 
     var body: some View {
@@ -14,9 +17,11 @@ struct ConnectionsView: View {
                 ContentUnavailableView {
                     Label("Connect Google Drive", systemImage: "link.icloud")
                 } description: {
-                    Text("DriveSync signs in with your own Google Cloud OAuth client, so your uploads don't share a quota with anyone else. You can also import a Google Drive remote you already use with rclone.")
+                    Text("Set up your own Google sign-in or import a Google Drive remote from rclone.")
                 } actions: {
-                    Button("Connect Google Drive…") { connecting = true }.buttonStyle(.borderedProminent)
+                    Button("Google Drive Setup…") { showingGuide = true }
+                        .buttonStyle(.borderedProminent)
+                    Button("Connect Google Drive…") { connecting = true }
                     Button("Import from rclone…") { importing = true }
                 }
             } else {
@@ -47,6 +52,11 @@ struct ConnectionsView: View {
         .navigationTitle("Connections")
         .toolbar {
             ToolbarItemGroup {
+                Button {
+                    showingGuide = true
+                } label: {
+                    Label("Google Drive Setup", systemImage: "questionmark.circle")
+                }
                 Button("Import from rclone…") { importing = true }
                 Button {
                     connecting = true
@@ -57,6 +67,14 @@ struct ConnectionsView: View {
         }
         .sheet(isPresented: $connecting) { ConnectSheet() }
         .sheet(isPresented: $importing) { ImportSheet() }
+        .sheet(isPresented: $showingGuide, onDismiss: {
+            if connectAfterGuide {
+                connectAfterGuide = false
+                connecting = true
+            }
+        }) {
+            GoogleDriveSetupGuide { connectAfterGuide = true }
+        }
         .confirmationDialog("Remove “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             Button("Remove Connection", role: .destructive) {
                 if let removing {
@@ -75,92 +93,115 @@ struct ConnectSheet: View {
     @State private var name = "gdrive"
     @State private var clientID = ""
     @State private var clientSecret = ""
-    @State private var fullAccess = true
-    @State private var working = false
+    @State private var fullAccess = false
+    @State private var showingGuide = false
+    @State private var choosingClient = false
+    @State private var signIn: Task<Void, Never>?
     @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text("Connect Google Drive").font(.title2.weight(.semibold))
-                    Text("Google limits how much one sign-in client can do, so DriveSync uses a client that belongs to you. It's free and takes about five minutes, once.")
+                    Text("Use a Desktop app OAuth client from your Google Cloud project.")
                         .foregroundStyle(.secondary)
-                    step(1, "Create a Google Cloud project", "Sign in with the Google account whose Drive you'll back up to, and create a project named “DriveSync”.",
-                         link: "https://console.cloud.google.com/projectcreate")
-                    step(2, "Turn on the Google Drive API", "With the new project selected, click Enable.",
-                         link: "https://console.cloud.google.com/apis/library/drive.googleapis.com")
-                    step(3, "Set up the consent screen", "Choose Get started, give it a name, pick External, and finish. Then under Audience, click Publish app so your sign-in doesn't expire after 7 days. (Google won't review it; only you use it.)",
-                         link: "https://console.cloud.google.com/auth/overview")
-                    step(4, "Create a Desktop client", "Choose Create client, set Application type to Desktop app, and create it. Copy the client ID and client secret into the boxes below.",
-                         link: "https://console.cloud.google.com/auth/clients/create")
-
-                    Form {
-                        TextField("Connection name", text: $name)
-                        TextField("Client ID", text: $clientID, prompt: Text("1234-abc.apps.googleusercontent.com"))
-                        SecureField("Client secret", text: $clientSecret)
-                        Toggle("Let DriveSync see my existing Drive folders", isOn: $fullAccess)
-                        Text(fullAccess
-                             ? "Full Drive access: back up into folders you already have, and DriveSync recognizes files that are already there."
-                             : "Limited access: DriveSync only sees folders and files it made. Choose this for a fresh backup folder.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    .formStyle(.grouped)
-                    .scrollDisabled(true)
-
-                    if working {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("Finish signing in in your browser. If Google says the app isn't verified, choose Advanced, then Continue: it's your own client.")
-                                .font(.callout)
-                        }
-                    }
-                    if let error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                    }
                 }
-                .padding(22)
+                Spacer()
+                Button("Setup Guide…") { showingGuide = true }
+                    .disabled(signIn != nil)
             }
+            .padding(20)
+            Divider()
+            Form {
+                Section {
+                    Button("Choose Downloaded Client JSON…") { choosingClient = true }
+                    TextField("Connection name", text: $name)
+                    TextField("Client ID", text: $clientID, prompt: Text("1234-abc.apps.googleusercontent.com"))
+                    SecureField("Client secret", text: $clientSecret)
+                } header: {
+                    Text("OAuth Client")
+                } footer: {
+                    Text("Choose Google’s downloaded OAuth client file or paste the two values here. Keep the file and secret private.")
+                }
+                Section {
+                    Picker("Drive access", selection: $fullAccess) {
+                        Text("Limited Access").tag(false)
+                        Text("Full Drive Access").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    Text(fullAccess
+                         ? "Browse existing folders and compare against files already on Drive. Google grants this connection access to all Drive files that your account can manage."
+                         : "Use a new backup folder created in DriveSync. This connection can access files and folders created with this OAuth client. Your existing Drive folders may not appear.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(signIn != nil)
+
+            if signIn != nil {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Finish Google consent in your browser, then return to DriveSync.")
+                        .font(.callout)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding([.horizontal, .bottom], 16)
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .bottom], 16)
+            }
+
             Divider()
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Sign In with Google…") { connect() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(working || clientID.isEmpty || clientSecret.isEmpty || name.isEmpty)
+                    .disabled(signIn != nil || clientID.isEmpty || clientSecret.isEmpty || name.isEmpty)
             }
             .padding(16)
         }
-        .frame(width: 620, height: 720)
+        .frame(width: 620, height: 550)
+        .sheet(isPresented: $showingGuide) { GoogleDriveSetupGuide() }
+        .fileImporter(isPresented: $choosingClient, allowedContentTypes: [.json]) { loadClient($0) }
+        .onDisappear {
+            signIn?.cancel()
+            clientSecret = ""
+        }
     }
 
-    private func step(_ number: Int, _ title: String, _ detail: String, link: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text("\(number)")
-                .font(.headline)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(Color.accentColor.opacity(0.18)))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).fontWeight(.semibold)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
-                Link("Open in browser", destination: URL(string: link)!).font(.callout)
-            }
+    private func loadClient(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let client = try DesktopOAuthClient.load(from: url)
+            clientID = client.clientID
+            clientSecret = client.clientSecret
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
     private func connect() {
-        working = true
         error = nil
-        Task {
+        signIn = Task {
+            defer { signIn = nil }
             do {
                 try await Connections.connect(name: name, clientID: clientID, clientSecret: clientSecret, fullAccess: fullAccess)
                 clientSecret = ""
                 model.reload()
                 dismiss()
             } catch {
-                self.error = error.localizedDescription
+                if !Task.isCancelled { self.error = error.localizedDescription }
             }
-            working = false
         }
     }
 }
@@ -171,12 +212,13 @@ struct ImportSheet: View {
     @State private var config = Connections.defaultRcloneConfig
     @State private var remotes: [String] = []
     @State private var choice = ""
+    @State private var connectionName = ""
     @State private var error: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Import from rclone").font(.title2.weight(.semibold))
-            Text("Use a Google Drive remote you already set up with rclone, including its own client ID. Files it already uploaded show as Same, so nothing is uploaded twice.")
+            Text("Choose a Google Drive remote with a saved sign-in. DriveSync uses its existing access and settings. If you need to locate the config file, run rclone config file in Terminal.")
                 .foregroundStyle(.secondary)
             HStack {
                 Text(config.path).font(.callout).lineLimit(1).truncationMode(.middle)
@@ -187,6 +229,9 @@ struct ImportSheet: View {
                 ForEach(remotes, id: \.self) { Text($0).tag($0) }
             }
             .disabled(remotes.isEmpty)
+            TextField("Connection name", text: $connectionName)
+                .disabled(remotes.isEmpty)
+                .help("Choose a unique name using letters, numbers, and underscores")
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
             } else if remotes.isEmpty {
@@ -198,22 +243,38 @@ struct ImportSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Import") { importRemote() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(choice.isEmpty)
+                    .disabled(choice.isEmpty || !Connections.isValidName(connectionName) || isExistingName(connectionName))
             }
         }
         .padding(22)
-        .frame(width: 520, height: 300)
+        .frame(width: 520, height: 325)
         .onAppear(perform: load)
+        .onChange(of: choice) { updateConnectionName() }
     }
 
     private func load() {
         do {
             remotes = try Connections.importable(from: config)
-            choice = remotes.first { name in !model.connections.contains { $0.name == name } } ?? remotes.first ?? ""
+            choice = remotes.first { !isExistingName($0) } ?? remotes.first ?? ""
+            updateConnectionName()
             error = nil
         } catch {
             remotes = []
             self.error = error.localizedDescription
+        }
+    }
+
+    private func isExistingName(_ name: String) -> Bool {
+        model.connections.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    private func updateConnectionName() {
+        connectionName = choice
+        var suffix = 2
+        while isExistingName(connectionName) {
+            let ending = "_\(suffix)"
+            connectionName = String(choice.prefix(60 - ending.count)) + ending
+            suffix += 1
         }
     }
 
@@ -230,7 +291,7 @@ struct ImportSheet: View {
 
     private func importRemote() {
         do {
-            try Connections.importRemote(choice, from: config)
+            try Connections.importRemote(choice, from: config, as: connectionName)
             model.reload()
             dismiss()
         } catch {

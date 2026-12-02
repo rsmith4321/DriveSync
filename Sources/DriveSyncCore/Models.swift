@@ -1,6 +1,6 @@
 import Foundation
 
-/// Update uploads new and changed files and never deletes on Drive.
+/// Update uploads additions and local changes while protecting newer Drive edits.
 /// Mirror also makes Drive match the Mac: files gone from the Mac are moved
 /// out of the Drive folder into `_Replaced`, never deleted outright.
 public enum SyncMode: String, Codable, Sendable, CaseIterable {
@@ -37,10 +37,11 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
     public var sourceIdentity: SourceIdentity?
     /// Update (never deletes on Drive) or Mirror (Drive matches the Mac).
     public var mode: SyncMode
+    public var compareByChecksum: Bool
 
     public init(id: UUID = UUID(), name: String = "", source: String = "", remote: String = "",
                 destination: String = "", includeSubfolders: [String] = [], filters: [String] = [],
-                sourceIdentity: SourceIdentity? = nil, mode: SyncMode = .update) {
+                sourceIdentity: SourceIdentity? = nil, mode: SyncMode = .update, compareByChecksum: Bool = false) {
         self.id = id
         self.name = name
         self.source = source
@@ -50,10 +51,11 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
         self.filters = filters
         self.sourceIdentity = sourceIdentity
         self.mode = mode
+        self.compareByChecksum = compareByChecksum
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, source, remote, destination, includeSubfolders, filters, sourceIdentity, mode
+        case id, name, source, remote, destination, includeSubfolders, filters, sourceIdentity, mode, compareByChecksum
     }
 
     public init(from decoder: Decoder) throws {
@@ -67,6 +69,7 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
         filters = try c.decodeIfPresent([String].self, forKey: .filters) ?? []
         sourceIdentity = try c.decodeIfPresent(SourceIdentity.self, forKey: .sourceIdentity)
         mode = try c.decodeIfPresent(SyncMode.self, forKey: .mode) ?? .update
+        compareByChecksum = try c.decodeIfPresent(Bool.self, forKey: .compareByChecksum) ?? false
     }
 
     public var displayName: String {
@@ -136,6 +139,30 @@ public struct CurrentFile: Codable, Hashable, Sendable {
     public var percentage: Int
 }
 
+public struct GoogleDriveLimit: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Hashable, Sendable {
+        case requestRate, uploadLimit
+    }
+
+    public var kind: Kind
+    public var firstSeenAt: Date
+    public var lastSeenAt: Date
+    /// The current engine invocation is still processing or retrying the request.
+    public var retrying: Bool
+
+    public var description: String {
+        switch kind {
+        case .requestRate: "Google Drive rate-limited DriveSync's requests."
+        case .uploadLimit: "Google Drive reported an upload limit."
+        }
+    }
+
+    public func merging(_ later: GoogleDriveLimit) -> GoogleDriveLimit {
+        GoogleDriveLimit(kind: later.kind, firstSeenAt: min(firstSeenAt, later.firstSeenAt),
+                         lastSeenAt: max(lastSeenAt, later.lastSeenAt), retrying: later.retrying)
+    }
+}
+
 public struct TransferProgress: Codable, Hashable, Sendable {
     public var bytes: Int64 = 0
     public var totalBytes: Int64 = 0
@@ -150,6 +177,7 @@ public struct TransferProgress: Codable, Hashable, Sendable {
     public var current: [CurrentFile] = []
     public var paused: Bool = false
     public var pauseReason: String?
+    public var googleDriveLimit: GoogleDriveLimit?
 
     public init() {}
 
@@ -167,6 +195,9 @@ public struct TransferProgress: Codable, Hashable, Sendable {
         next.checks += checks
         next.deletes += deletes
         next.errors += errors
+        if let limit = googleDriveLimit {
+            next.googleDriveLimit = other.googleDriveLimit.map { limit.merging($0) } ?? limit
+        }
         return next
     }
 }
@@ -182,7 +213,7 @@ public enum RunState: String, Codable, Sendable {
         case .running: "Uploading"
         case .paused: "Paused"
         case .complete: "Complete"
-        case .quota: "Waiting for Google's daily limit"
+        case .quota: "Google Drive limit"
         case .timeLimit: "Stopped at the time limit"
         case .cancelled: "Stopped"
         case .failed: "Needs a look"
@@ -224,6 +255,7 @@ public struct RunReport: Codable, Hashable, Identifiable, Sendable {
     public var message: String?
     public var resumeAt: Date?
     public var pairs: [PairReport]
+    public var googleDriveLimit: GoogleDriveLimit? = nil
 
     public var headline: String {
         switch state {
@@ -253,7 +285,7 @@ public struct RunReport: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Google lets one account upload 750 GB a day. No API key or setting removes it.
+/// Google's published Google Workspace upload cap, used to estimate large backup timelines.
 public let googleDailyUploadLimit: Int64 = 750_000_000_000
 
 public enum DriveSyncError: LocalizedError, Equatable {

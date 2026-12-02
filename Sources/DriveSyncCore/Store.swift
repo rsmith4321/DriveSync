@@ -70,7 +70,9 @@ enum JSON {
     }()
 
     static func read<T: Decodable>(_ type: T.Type, at url: URL) throws -> T? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        let data: Data
+        do { data = try Data(contentsOf: url) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
         do {
             return try decoder.decode(type, from: data)
         } catch {
@@ -105,9 +107,12 @@ public final class FileLock {
         let url = try Paths.directory("runtime").appendingPathComponent(name)
         let fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw fail("DriveSync could not open its lock file.") }
-        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            let cause = errno
+            if cause == EINTR { continue }
             close(fd)
-            return nil
+            if cause == EWOULDBLOCK { return nil }
+            throw fail("DriveSync couldn't lock its settings.")
         }
         return FileLock(fd: fd)
     }
@@ -116,7 +121,11 @@ public final class FileLock {
         let url = try Paths.directory("runtime").appendingPathComponent(name)
         let fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw fail("DriveSync could not open its lock file.") }
-        flock(fd, LOCK_EX)
+        while flock(fd, LOCK_EX) != 0 {
+            if errno == EINTR { continue }
+            close(fd)
+            throw fail("DriveSync couldn't lock its settings.")
+        }
         return FileLock(fd: fd)
     }
 
@@ -134,7 +143,7 @@ public enum ProfileStore {
 
     public static func all() throws -> [Profile] {
         let dir = try Paths.directory("profiles")
-        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         return try files.filter { $0.pathExtension == "json" }
             .compactMap { try JSON.read(Profile.self, at: $0) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -153,6 +162,29 @@ public enum ProfileStore {
         throw fail("No backup named “\(nameOrID)”.")
     }
 
+    /// A saved backup from an older release may overlap another backup. Check each run as well as edits.
+    static func validateDestinations(_ profile: Profile) throws {
+        let selectedIDs = Set(profile.pairs.map(\.id))
+        var others = try all()
+        if let index = others.firstIndex(where: { $0.id == profile.id }) {
+            others[index].pairs.removeAll { selectedIDs.contains($0.id) }
+        }
+        try validateDestinations(profile, against: others)
+    }
+
+    private static func validateDestinations(_ profile: Profile, against others: [Profile]) throws {
+        var targets = others.flatMap { other in other.pairs.map { (other.name, $0) } }
+        for pair in profile.pairs {
+            for (name, existing) in targets where existing.remote.caseInsensitiveCompare(pair.remote) == .orderedSame {
+                let left = existing.destination.lowercased(), right = pair.destination.lowercased()
+                if left == right || left.hasPrefix(right + "/") || right.hasPrefix(left + "/") {
+                    throw fail("“\(pair.displayName)” overlaps “\(existing.destination)” in backup “\(name)”. Choose separate Drive folders so one backup cannot change the other's files.")
+                }
+            }
+            targets.append((profile.name, pair))
+        }
+    }
+
     /// Validates and saves a profile, then installs or removes its nightly schedule.
     @discardableResult
     public static func save(_ input: Profile) throws -> Profile {
@@ -161,7 +193,8 @@ public enum ProfileStore {
         var profile = input
         profile.name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !profile.name.isEmpty else { throw fail("Enter a name for the backup.") }
-        if try all().contains(where: { $0.id != profile.id && $0.name.caseInsensitiveCompare(profile.name) == .orderedSame }) {
+        let others = try all().filter { $0.id != profile.id }
+        if others.contains(where: { $0.name.caseInsensitiveCompare(profile.name) == .orderedSame }) {
             throw fail("Another backup already has this name.")
         }
         let s = profile.schedule
@@ -172,18 +205,11 @@ public enum ProfileStore {
         if profile.pairs.isEmpty && s.enabled { throw fail("Add a folder pair before turning on the schedule.") }
 
         let previous = try load(profile.id)
-        var targets: [(String, String)] = []
         for index in profile.pairs.indices {
             var pair = profile.pairs[index]
             pair.name = pair.name.trimmingCharacters(in: .whitespacesAndNewlines)
             pair.destination = pair.destination.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
             try PairRules.validate(pair)
-            for (remote, dest) in targets where remote == pair.remote {
-                if dest == pair.destination || dest.hasPrefix(pair.destination + "/") || pair.destination.hasPrefix(dest + "/") {
-                    throw fail("Each folder pair in a backup needs its own Drive folder (they can't be inside each other).")
-                }
-            }
-            targets.append((pair.remote, pair.destination))
             // Keep the saved identity on ordinary edits. A new or changed folder is checked on disk.
             if let old = previous?.pairs.first(where: { $0.id == pair.id && $0.source == pair.source }),
                let identity = old.sourceIdentity {
@@ -193,6 +219,7 @@ public enum ProfileStore {
             }
             profile.pairs[index] = pair
         }
+        try validateDestinations(profile, against: others)
 
         let scheduleChanged = previous?.schedule != profile.schedule
         try JSON.write(profile, to: url(profile.id))
@@ -246,14 +273,26 @@ public enum PairRules {
         }
     }
 
-    /// Replaced and removed files go next to the destination:
-    /// `Photo Archive/All Pictures` → `Photo Archive/_Replaced/<date>/All Pictures`.
+    /// Location used by the original daily archive format.
     public static func backupPath(for destination: String, date: Date = Date()) -> String {
         let parts = destination.split(separator: "/").map(String.init)
         let day = ISO8601DateFormatter.string(from: date, timeZone: .current, formatOptions: [.withFullDate])
         let parent = parts.dropLast().joined(separator: "/")
         let base = (parent.isEmpty ? "" : parent + "/") + reserved + "/" + day + "/" + (parts.last ?? "")
         return base
+    }
+
+    static func recoveryRoot(for destination: String) -> String {
+        (destination.split(separator: "/").dropLast().map(String.init) + [reserved]).joined(separator: "/")
+    }
+
+    public static func versionRoot(for destination: String) -> String {
+        recoveryRoot(for: destination) + "/Versions/" + String(destination.split(separator: "/").last ?? "")
+    }
+
+    public static func versionBackupPath(for destination: String) -> String {
+        let timestamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        return versionRoot(for: destination) + "/" + timestamp + "_" + UUID().uuidString.lowercased()
     }
 }
 

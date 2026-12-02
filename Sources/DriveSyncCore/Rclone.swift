@@ -45,7 +45,7 @@ enum Rclone {
         let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning {
             if Date() > deadline || Task.isCancelled {
-                process.terminate()
+                stop(process)
                 break
             }
             usleep(50_000)
@@ -58,6 +58,7 @@ enum Rclone {
     struct Streamed {
         var status: Int32
         var cancelled: Bool
+        var timedOut = false
     }
 
     /// Runs rclone with `--use-json-log`, passing each structured log record to `onRecord`.
@@ -66,15 +67,30 @@ enum Rclone {
                        control: () -> RunControl,
                        onPauseChange: (String?) -> Void,
                        onRecord: ([String: Any]) -> Void,
+                       deadline: Date? = nil,
+                       allowOverrun: Bool = false,
                        stillValid: () throws -> Void = {}) throws -> Streamed {
         let process = Process()
-        process.executableURL = try Paths.rclone()
-        process.arguments = arguments
+        let engine = try Paths.rclone()
+        let gate = Spawn.protectsEngine ? Pipe() : nil
+        if let gate {
+            // EOF from a lost worker must stop the launcher before rclone can touch Drive.
+            guard fcntl(gate.fileHandleForWriting.fileDescriptor, F_SETFD, FD_CLOEXEC) == 0 else {
+                throw fail("DriveSync couldn't secure the upload process.")
+            }
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", "IFS= read -r start && [ \"$start\" = start ] || exit 1; exec \"$@\" </dev/null",
+                                 "drivesync-engine", engine.path] + arguments
+            process.standardInput = gate
+        } else {
+            process.executableURL = engine
+            process.arguments = arguments
+            process.standardInput = FileHandle.nullDevice
+        }
         process.environment = baseEnvironment(environment)
         let err = Pipe()
         process.standardError = err
         process.standardOutput = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
 
         let lines = LineQueue()
         let reader = Thread {
@@ -97,6 +113,9 @@ enum Rclone {
         // Wait (without starting rclone) while paused before the first file.
         var paused: String?
         while true {
+            if let deadline, Date() >= deadline {
+                return Streamed(status: -1, cancelled: false, timedOut: true)
+            }
             switch control() {
             case .run: break
             case .cancel: return Streamed(status: -1, cancelled: true)
@@ -111,8 +130,21 @@ enum Rclone {
         try stillValid()
 
         try process.run()
+        defer { Spawn.untrackEngine(process.processIdentifier) }
         reader.start()
+        do {
+            if let gate {
+                try Spawn.protectEngine(process)
+                try gate.fileHandleForWriting.write(contentsOf: Data("start\n".utf8))
+                try gate.fileHandleForWriting.close()
+            }
+        } catch {
+            try? gate?.fileHandleForWriting.close()
+            stop(process)
+            throw error
+        }
         var cancelled = false
+        var timedOut = false
         var lastCheck = Date()
         func drain() {
             for line in lines.popAll() {
@@ -128,16 +160,13 @@ enum Rclone {
                 do {
                     try stillValid()
                 } catch {
-                    if paused != nil { process.resume() }
-                    process.terminate()
-                    process.waitUntilExit()
+                    stop(process, resumeIfPaused: paused != nil)
                     throw error
                 }
             }
             switch control() {
             case .cancel:
-                if paused != nil { process.resume() }
-                process.terminate()
+                stop(process, resumeIfPaused: paused != nil)
                 cancelled = true
             case .pause(let reason):
                 if paused == nil { process.suspend() }
@@ -146,13 +175,28 @@ enum Rclone {
                 if paused != nil { process.resume(); paused = nil; onPauseChange(nil) }
             }
             if cancelled { break }
+            if let deadline, Date() >= deadline, !allowOverrun || paused != nil {
+                stop(process, resumeIfPaused: paused != nil)
+                timedOut = true
+                break
+            }
             usleep(200_000)
         }
         process.waitUntilExit()
         lines.waitUntilFinished()
         drain()
         if paused != nil { onPauseChange(nil) }
-        return Streamed(status: process.terminationStatus, cancelled: cancelled)
+        return Streamed(status: process.terminationStatus, cancelled: cancelled, timedOut: timedOut)
+    }
+
+    private static func stop(_ process: Process, resumeIfPaused: Bool = false) {
+        guard process.isRunning else { return }
+        process.terminate()
+        if resumeIfPaused { process.resume() }
+        let limit = Date().addingTimeInterval(2)
+        while process.isRunning, Date() < limit { usleep(50_000) }
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        process.waitUntilExit()
     }
 }
 

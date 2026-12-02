@@ -41,9 +41,10 @@ struct LiveProgressCard: View {
                 Spacer()
                 controls
             }
-            if report.state == .quota {
-                Text(quotaText).foregroundStyle(.secondary)
-            } else {
+            if report.state == .quota || progress.googleDriveLimit?.retrying == true {
+                GoogleLimitNotice(report: report)
+            }
+            if report.state != .quota {
                 ProgressView(value: progress.fraction ?? 0)
                     .progressViewStyle(.linear)
                 HStack(spacing: 18) {
@@ -89,7 +90,7 @@ struct LiveProgressCard: View {
     private func title(_ progress: TransferProgress) -> String {
         switch report.state {
         case .paused: return "\(report.profileName): \(progress.pauseReason ?? "Paused")"
-        case .quota: return "\(report.profileName): waiting for Google's daily limit"
+        case .quota: return "\(report.profileName) is waiting for Google Drive"
         case .pending: return "\(report.profileName): starting…"
         default:
             if let pair = report.pairs.first(where: { $0.state == .running }) {
@@ -98,12 +99,6 @@ struct LiveProgressCard: View {
             }
             return "\(report.profileName): uploading"
         }
-    }
-
-    private var quotaText: String {
-        let when = report.resumeAt.map { "DriveSync tries again at \($0.formatted(date: .omitted, time: .shortened))." } ?? ""
-        let left = report.remainingBytes.map { " \(Format.bytes($0)) is still waiting to upload." } ?? ""
-        return "Google allows each account to upload 750 GB a day. \(when)\(left)"
     }
 
     private func eta(_ p: TransferProgress) -> String {
@@ -132,9 +127,49 @@ struct LiveProgressCard: View {
             } else if report.state == .paused {
                 Button("Resume") { model.resume() }
             }
-            Button(report.state == .quota ? "Cancel Retry" : "Stop", role: .destructive) { model.stop() }
+            if report.state != .quota || report.resumeAt != nil {
+                Button(report.state == .quota ? "Cancel Retry" : "Stop", role: .destructive) {
+                    if report.state == .quota { model.cancelRetry(for: report.profileID) } else { model.stop() }
+                }
+            }
         }
         .controlSize(compact ? .small : .regular)
+    }
+}
+
+struct GoogleLimitNotice: View {
+    let report: RunReport
+
+    var body: some View {
+        let limit = report.googleDriveLimit ?? report.liveProgress?.googleDriveLimit
+        VStack(alignment: .leading, spacing: 4) {
+            Label(label(limit), systemImage: "clock.badge.exclamationmark")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.orange)
+            if report.state == .quota {
+                if let next = report.resumeAt {
+                    Text("DriveSync will try again \(next.formatted(date: .abbreviated, time: .shortened)).")
+                } else if let message = report.message {
+                    Text(message)
+                }
+            } else if report.state.isActive && limit?.retrying == true {
+                Text("DriveSync is retrying the request. You can leave this backup running.")
+            }
+            if let limit {
+                Text("Last reported \(limit.lastSeenAt.formatted(date: .abbreviated, time: .shortened)).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func label(_ limit: GoogleDriveLimit?) -> String {
+        switch limit?.kind {
+        case .uploadLimit: "Google Drive reported an upload limit"
+        case .requestRate: "Google Drive throttled requests"
+        case nil: "Google Drive limited this backup"
+        }
     }
 }
 

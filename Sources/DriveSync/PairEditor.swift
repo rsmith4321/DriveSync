@@ -69,6 +69,15 @@ struct PairEditor: View {
                     Text("Sync Mode")
                 }
 
+                Section {
+                    Toggle("Verify file contents with checksums", isOn: $pair.compareByChecksum)
+                } header: {
+                    Text("Comparison")
+                } footer: {
+                    Text("Compares file hashes when available, catching changes that keep the same size and modification time. Checking a large folder may take longer.")
+                        .foregroundStyle(.secondary)
+                }
+
                 if !subfolders.isEmpty {
                     Section {
                         Toggle("Only back up some subfolders", isOn: $limitSubfolders)
@@ -227,7 +236,6 @@ struct PairEditor: View {
             copy.pairs.append(pair)
         }
         if model.save(copy) {
-            model.compares[pair.id] = nil
             dismiss()
         }
     }

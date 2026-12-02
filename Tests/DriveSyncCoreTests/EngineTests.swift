@@ -5,18 +5,25 @@ import Testing
 /// These tests run the real bundled rclone against a local folder that stands in for Drive.
 @Suite(.serialized)
 struct EngineTests {
+    private final class TemporaryDirectory {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("drivesync-tests-\(UUID().uuidString)")
+        deinit { try? FileManager.default.removeItem(at: url) }
+    }
+    private let temporary: TemporaryDirectory
     let root: URL
     let source: URL
     let drive: URL
 
     init() throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("drivesync-tests-\(UUID().uuidString)")
+        useBundledTestEngine()
+        temporary = TemporaryDirectory()
+        root = temporary.url
         source = root.appendingPathComponent("Photos")
         drive = root.appendingPathComponent("Drive")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: drive.appendingPathComponent("Archive/Photos"), withIntermediateDirectories: true)
         setenv("DRIVESYNC_HOME", root.appendingPathComponent("state").path, 1)
-        Connections.testRemotes = ["testdrive": ["type": "alias", "remote": drive.path]]
+        setenv("DRIVESYNC_TEST_REMOTE_TESTDRIVE", drive.path, 1)
     }
 
     func write(_ text: String, _ path: String, in base: URL) throws {
@@ -29,8 +36,22 @@ struct EngineTests {
         var pair = FolderPair(name: "Photos", source: source.path, remote: "testdrive", destination: "Archive/Photos",
                               includeSubfolders: subfolders)
         pair.sourceIdentity = try SourceCheck.identify(pair.source)
-        let profile = Profile(name: "Test", pairs: [pair])
+        var schedule = Schedule()
+        schedule.pauseOnBattery = false
+        schedule.pauseWhenBusy = false
+        schedule.preventSleep = false
+        let profile = Profile(name: "Test", pairs: [pair], schedule: schedule, notify: false)
         return (profile, pair)
+    }
+
+    func contentsOfVersions(_ path: String, destination: String = "Archive/Photos") throws -> [String] {
+        let versions = drive.appendingPathComponent(PairRules.versionRoot(for: destination))
+        guard FileManager.default.fileExists(atPath: versions.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: versions, includingPropertiesForKeys: nil)
+            .map { $0.appendingPathComponent(path) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+            .map { try String(contentsOf: $0, encoding: .utf8) }
+            .sorted()
     }
 
     func seed() throws {
@@ -44,6 +65,10 @@ struct EngineTests {
         }
         try write("changed locally", "2021/edit.jpg", in: source)
         try write("old", "2021/edit.jpg", in: remote)
+        try FileManager.default.setAttributes([.modificationDate: date.addingTimeInterval(60)],
+                                              ofItemAtPath: source.appendingPathComponent("2021/edit.jpg").path)
+        try FileManager.default.setAttributes([.modificationDate: date],
+                                              ofItemAtPath: remote.appendingPathComponent("2021/edit.jpg").path)
         try write("gone", "2019/deleted.jpg", in: remote)
         try write("junk", "2020/.DS_Store", in: source)
     }
@@ -76,8 +101,7 @@ struct EngineTests {
         #expect(FileManager.default.fileExists(atPath: remote.appendingPathComponent("2020/new.jpg").path))
         #expect(FileManager.default.fileExists(atPath: remote.appendingPathComponent("2019/deleted.jpg").path))
         #expect(!FileManager.default.fileExists(atPath: remote.appendingPathComponent("2020/.DS_Store").path))
-        let backup = drive.appendingPathComponent(PairRules.backupPath(for: "Archive/Photos")).appendingPathComponent("2021/edit.jpg")
-        #expect(try String(contentsOf: backup, encoding: .utf8) == "old")
+        #expect(try contentsOfVersions("2021/edit.jpg") == ["old"])
     }
 
     @Test func everyFolderIsRecreatedOnDriveIncludingEmptyOnes() throws {
@@ -109,8 +133,7 @@ struct EngineTests {
         #expect(outcome.removedFiles == 2)
         let remote = drive.appendingPathComponent("Archive/Photos")
         #expect(!FileManager.default.fileExists(atPath: remote.appendingPathComponent("2019/deleted.jpg").path))
-        let moved = drive.appendingPathComponent(PairRules.backupPath(for: "Archive/Photos")).appendingPathComponent("2019/deleted.jpg")
-        #expect(FileManager.default.fileExists(atPath: moved.path))
+        #expect(try contentsOfVersions("2019/deleted.jpg") == ["gone"])
     }
 
     @Test func mirrorModeRunsUnattendedAndMovesRemovalsToReplaced() throws {
@@ -125,8 +148,7 @@ struct EngineTests {
         let remote = drive.appendingPathComponent("Archive/Photos")
         #expect(!FileManager.default.fileExists(atPath: remote.appendingPathComponent("2019/deleted.jpg").path))
         #expect(FileManager.default.fileExists(atPath: remote.appendingPathComponent("2020/new.jpg").path))
-        let moved = drive.appendingPathComponent(PairRules.backupPath(for: "Archive/Photos")).appendingPathComponent("2019/deleted.jpg")
-        #expect(FileManager.default.fileExists(atPath: moved.path))
+        #expect(try contentsOfVersions("2019/deleted.jpg") == ["gone"])
     }
 
     @Test func unattendedMirrorHoldsBackRemovalsWhenTheSourceLooksEmpty() throws {
@@ -166,7 +188,7 @@ struct EngineTests {
 
     @Test func replacedFolderIsRejectedAfterTheDriveChanges() throws {
         let (profile, pair) = try makePair()
-        try FileManager.default.removeItem(at: source)
+        try FileManager.default.moveItem(at: source, to: root.appendingPathComponent("Original Photos"))
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         #expect(throws: DriveSyncError.self) { try Engine.compare(pair, profile: profile) }
     }
@@ -208,7 +230,8 @@ struct RuleTests {
     @Test func logReaderSpotsGoogleLimitsAndExplainsErrors() {
         var log = LogReader()
         log.observe(["level": "error", "msg": "Failed to copy: googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded"])
-        #expect(log.quota)
+        #expect(log.endedRateLimited)
+        #expect(log.progress.googleDriveLimit?.kind == .requestRate)
         var other = LogReader()
         other.observe(["level": "error", "msg": "oauth2: cannot fetch token: invalid_grant", "object": "a.jpg"])
         #expect(other.diagnostic?.contains("Reconnect") == true)
@@ -230,11 +253,9 @@ struct RuleTests {
 /// Starts a real background worker process (the built DriveSync binary) and waits for its report.
 extension EngineTests {
     @Test func backgroundRunFinishesAfterTheStarterLetsGo() throws {
-        var package = URL(fileURLWithPath: #filePath)
-        for _ in 0..<3 { package.deleteLastPathComponent() }
-        let binary = package.appendingPathComponent(".build/debug/DriveSync")
-        try #require(FileManager.default.isExecutableFile(atPath: binary.path), "Run `swift build` first")
+        let binary = try builtDriveSyncExecutable()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("drivesync-worker-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("Photos"), drive = root.appendingPathComponent("Drive")
         try FileManager.default.createDirectory(at: source.appendingPathComponent("2024"), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
