@@ -60,6 +60,9 @@ struct ReportDetail: View {
                     }
                 }
             }
+            if report.backupSettingsChanged == true {
+                BackupSettingsChangedNotice(report: report)
+            }
             if report.googleDriveLimit != nil || report.state == .quota {
                 GoogleLimitNotice(report: report)
             }

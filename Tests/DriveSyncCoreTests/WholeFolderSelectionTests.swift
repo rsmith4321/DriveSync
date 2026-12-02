@@ -100,17 +100,22 @@ struct WholeFolderSelectionTests {
             retry.report.state = .quota
             retry.report.resumeAt = Date().addingTimeInterval(-60)
             try fixture.write(retry, at: "retries/\(saved.id.uuidString).json")
+            try fixture.write(retry.report, at: "runtime/active.json")
 
             try fixture.put("freshly excluded source data", "Projects/Private/Should Not Upload.txt")
             try fixture.put("ordinary source data", "Projects/Public/Publish.txt")
             saved.pairs[0].excludedSubfolders.append("Projects/Private")
             try fixture.write(saved, at: "profiles/\(saved.id.uuidString).json")
+            let waiting = try fixture.command(["status"])
+            #expect(waiting.output.contains("A fresh backup is needed"))
+            #expect(!waiting.output.contains("Next retry"))
 
             let retryCommand = try fixture.command(["__nightly", saved.id.uuidString])
             try #require(retryCommand.code == 0, Comment(rawValue: retryCommand.error))
             let report = try fixture.report()
             #expect(report.id == retry.report.id)
             #expect(report.state == .cancelled)
+            #expect(report.backupSettingsChanged == true)
             #expect(report.message?.contains("folder pairs changed") == true)
             #expect(!fixture.exists("Projects/Private/Should Not Upload.txt", in: fixture.archive))
             #expect(!fixture.exists("Projects/Public/Publish.txt", in: fixture.archive))
@@ -121,6 +126,38 @@ struct WholeFolderSelectionTests {
             #expect(!fixture.exists("Projects/Private/Should Not Upload.txt", in: fixture.archive))
             #expect(fixture.exists("Projects/Public/Publish.txt", in: fixture.archive))
         }
+    }
+
+    @Test func saveWarningOnlyAppliesToFolderPairsInTheRunSnapshot() throws {
+        let first = FolderPair(source: "/first", remote: "local", destination: "First")
+        let second = FolderPair(source: "/second", remote: "local", destination: "Second")
+        var current = Profile(name: "Backup")
+        current.pairs = [first, second]
+        var single = current
+        single.pairs = [first]
+        var job = try RunStore.makeJob(single, mode: .update, trigger: .manual, approvals: [:])
+        job.onlyPair = first.id
+
+        var proposed = current
+        proposed.name = "Renamed"
+        proposed.pairs[0].name = "Display name"
+        proposed.schedule.hour = 8
+        proposed.pairs[1].excludedSubfolders = ["Private"]
+        #expect(!RunStore.settingsChangeAffects(job, from: current, to: proposed))
+
+        proposed.pairs[0].excludedSubfolders = ["Drafts"]
+        #expect(RunStore.settingsChangeAffects(job, from: current, to: proposed))
+        #expect(!RunStore.settingsChangeAffects(job, from: proposed, to: current))
+
+        job.onlyPair = nil // Legacy one-pair manual retry.
+        #expect(RunStore.settingsChangeAffects(job, from: current, to: proposed))
+        proposed.pairs.removeFirst()
+        #expect(RunStore.settingsChangeAffects(job, from: current, to: proposed))
+
+        let full = try RunStore.makeJob(current, mode: .update, trigger: .scheduled, approvals: [:])
+        proposed = current
+        proposed.pairs.append(FolderPair(source: "/third", remote: "local", destination: "Third"))
+        #expect(RunStore.settingsChangeAffects(full, from: current, to: proposed))
     }
 
     @Test func missingExclusionArgumentCannotSaveAnUnrestrictedPair() throws {

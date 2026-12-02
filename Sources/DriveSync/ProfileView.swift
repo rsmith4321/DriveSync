@@ -80,6 +80,8 @@ struct ProfileView: View {
                         if let pair = selectedFolderPair {
                             pairActions(for: pair)
                         }
+                        FolderActivityDashboard(profile: profile)
+                            .padding(.horizontal, 16)
                     }
                     .padding(.bottom, 16)
                 }
@@ -108,7 +110,7 @@ struct ProfileView: View {
         var copy = profile
         guard let index = copy.pairs.firstIndex(where: { $0.id == pair.id }) else { return }
         copy.pairs[index].mode = mode
-        model.save(copy)
+        model.savePairChanges(copy)
     }
 
     private var backUpHelp: String {
@@ -249,7 +251,7 @@ struct ProfileView: View {
         Button("Remove Pair", role: .destructive) {
             var copy = profile
             copy.pairs.removeAll { $0.id == pair.id }
-            model.save(copy)
+            model.savePairChanges(copy)
         }
     }
 
@@ -383,16 +385,23 @@ struct ProfileView: View {
 /// An icon on a tinted rounded tile, like the endpoints in System Settings.
 struct IconTile: View {
     let symbol: String
-    let tint: Color
+    let tone: IconTone
     var size: CGFloat = 30
 
+    @Environment(\.backgroundProminence) private var background
+    @Environment(\.isEnabled) private var isEnabled
+
     var body: some View {
-        Image(systemName: symbol)
+        let glyph = Image(systemName: symbol)
             .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
             .accessibilityHidden(true)
+        if isEnabled, background == .standard {
+            glyph.foregroundStyle(.white)
+                .background(tone.tileColor, in: RoundedRectangle(cornerRadius: size * 0.24))
+        } else {
+            glyph
+        }
     }
 }
 
@@ -405,14 +414,14 @@ struct PairRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            endpoint(tile: IconTile(symbol: "folder.fill", tint: .blue), title: pair.displayName,
+            endpoint(tile: IconTile(symbol: "folder.fill", tone: .mac), title: pair.displayName,
                      detail: (pair.source as NSString).abbreviatingWithTildeInPath)
             Image(systemName: pair.mode == .mirror ? "equal" : "arrow.right")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(pair.mode == .mirror ? AnyShapeStyle(.red) : AnyShapeStyle(.tertiary))
+                .iconTint(pair.mode == .mirror ? .change : .mac)
                 .frame(width: 18)
                 .accessibilityLabel(pair.mode == .mirror ? "mirrors to" : "uploads to")
-            endpoint(tile: IconTile(symbol: "icloud.fill", tint: .teal),
+            endpoint(tile: IconTile(symbol: "icloud.fill", tone: .drive),
                      title: pair.destination.split(separator: "/").last.map(String.init) ?? pair.destination,
                      detail: "\(pair.remote) · \(pair.destination)")
             Spacer(minLength: 8)

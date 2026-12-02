@@ -2,13 +2,13 @@ import DriveSyncCore
 import SwiftUI
 
 extension ItemStatus {
-    func color(mirror: Bool) -> Color {
+    func iconTone(mirror: Bool) -> IconTone? {
         switch self {
-        case .new: .green
-        case .changed: .orange
-        case .same: .secondary
-        case .newerOnDrive: .blue
-        case .onlyOnDrive: mirror ? .red : .purple
+        case .new: .drive
+        case .changed: .change
+        case .same: nil
+        case .newerOnDrive: .mac
+        case .onlyOnDrive: mirror ? .archive : .driveOnly
         }
     }
 
@@ -294,9 +294,9 @@ private struct NameCell: View {
     var body: some View {
         HStack(spacing: 6) {
             if node.isFolder {
-                Image(systemName: "folder.fill").foregroundStyle(.blue)
+                Image(systemName: "folder.fill").iconTint(.mac)
             } else if let status = node.status {
-                Image(systemName: status.symbol(mirror: mirror)).foregroundStyle(status.color(mirror: mirror))
+                Image(systemName: status.symbol(mirror: mirror)).iconTint(status.iconTone(mirror: mirror))
             }
             Text(node.name).lineLimit(1).truncationMode(.middle)
             if node.hiddenFiles > 0 {
@@ -326,7 +326,7 @@ private struct CountCell: View {
                     .accessibilityLabel(status.title(mirror: mirror))
             }
         }
-        .foregroundStyle(status == .same ? .secondary : status.color(mirror: mirror))
+        .iconTint(status.iconTone(mirror: mirror))
         .monospacedDigit()
     }
 }
@@ -339,7 +339,7 @@ struct SummaryChip: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: status.symbol(mirror: mirror))
-                .foregroundStyle(status.color(mirror: mirror))
+                .iconTint(status.iconTone(mirror: mirror))
                 .font(.title3)
             VStack(alignment: .leading, spacing: 0) {
                 Text(Format.count(tally.files))
@@ -374,7 +374,7 @@ struct MirrorReviewSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
-                IconTile(symbol: "equal", tint: .red, size: 40)
+                IconTile(symbol: "equal", tone: .archive, size: 40)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Mirror “\(review.pair.displayName)”")
                         .font(.title2.weight(.semibold))
@@ -399,7 +399,7 @@ struct MirrorReviewSheet: View {
                 Label {
                     Text(path).lineLimit(1).truncationMode(.middle)
                 } icon: {
-                    Image(systemName: "minus.circle.fill").foregroundStyle(.red)
+                    Image(systemName: "minus.circle.fill").iconTint(.archive)
                 }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: true))

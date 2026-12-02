@@ -21,6 +21,15 @@ public struct SourceIdentity: Codable, Hashable, Sendable {
     public var volumeUUID: String?
 }
 
+public enum ExclusionPreset: String, Codable, Hashable, Sendable, CaseIterable {
+    case developmentCaches, lightroomCaches, temporaryFiles
+
+    static func ordered(_ presets: [Self]) -> [Self] {
+        let selected = Set(presets)
+        return allCases.filter(selected.contains)
+    }
+}
+
 public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
     public var name: String
@@ -34,6 +43,10 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
     public var includeSubfolders: [String]
     /// Source-relative folders excluded from backup. New folders remain in scope by default.
     public var excludedSubfolders: [String]
+    /// Optional rules for reproducible caches and temporary files.
+    public var exclusionPresets: [ExclusionPreset] {
+        didSet { exclusionPresets = ExclusionPreset.ordered(exclusionPresets) }
+    }
     /// Extra rclone filter rules, each starting with "+ " or "- ".
     public var filters: [String]
     public var sourceIdentity: SourceIdentity?
@@ -43,7 +56,7 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
 
     public init(id: UUID = UUID(), name: String = "", source: String = "", remote: String = "",
                 destination: String = "", includeSubfolders: [String] = [], excludedSubfolders: [String] = [],
-                filters: [String] = [],
+                exclusionPresets: [ExclusionPreset] = [], filters: [String] = [],
                 sourceIdentity: SourceIdentity? = nil, mode: SyncMode = .update, compareByChecksum: Bool = false) {
         self.id = id
         self.name = name
@@ -52,6 +65,7 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
         self.destination = destination
         self.includeSubfolders = includeSubfolders
         self.excludedSubfolders = excludedSubfolders
+        self.exclusionPresets = ExclusionPreset.ordered(exclusionPresets)
         self.filters = filters
         self.sourceIdentity = sourceIdentity
         self.mode = mode
@@ -60,7 +74,7 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, source, remote, destination, includeSubfolders, excludedSubfolders, filters, sourceIdentity, mode, compareByChecksum
-        case folderExclusionFilterCount
+        case folderExclusionFilterCount, exclusionPresets, presetExclusionFilterCount, customFilters
     }
 
     public init(from decoder: Decoder) throws {
@@ -72,11 +86,21 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
         destination = try c.decode(String.self, forKey: .destination)
         includeSubfolders = try c.decodeIfPresent([String].self, forKey: .includeSubfolders) ?? []
         excludedSubfolders = try c.decodeIfPresent([String].self, forKey: .excludedSubfolders) ?? []
-        filters = try c.decodeIfPresent([String].self, forKey: .filters) ?? []
-        let compatibilityRules = Engine.literalFolderExclusionRules(excludedSubfolders)
-        if try c.decodeIfPresent(Int.self, forKey: .folderExclusionFilterCount) == compatibilityRules.count,
-           filters.starts(with: compatibilityRules) {
-            filters.removeFirst(compatibilityRules.count)
+        exclusionPresets = ExclusionPreset.ordered(try c.decodeIfPresent([ExclusionPreset].self, forKey: .exclusionPresets) ?? [])
+        if let customFilters = try c.decodeIfPresent([String].self, forKey: .customFilters) {
+            filters = customFilters
+        } else {
+            filters = try c.decodeIfPresent([String].self, forKey: .filters) ?? []
+            let folderRules = Engine.literalFolderExclusionRules(excludedSubfolders)
+            if try c.decodeIfPresent(Int.self, forKey: .folderExclusionFilterCount) == folderRules.count,
+               filters.starts(with: folderRules) {
+                filters.removeFirst(folderRules.count)
+            }
+            let presetRules = Engine.presetExclusionRules(exclusionPresets)
+            if try c.decodeIfPresent(Int.self, forKey: .presetExclusionFilterCount) == presetRules.count,
+               filters.starts(with: presetRules) {
+                filters.removeFirst(presetRules.count)
+            }
         }
         sourceIdentity = try c.decodeIfPresent(SourceIdentity.self, forKey: .sourceIdentity)
         mode = try c.decodeIfPresent(SyncMode.self, forKey: .mode) ?? .update
@@ -93,11 +117,17 @@ public struct FolderPair: Codable, Identifiable, Hashable, Sendable {
         try c.encode(includeSubfolders, forKey: .includeSubfolders)
         try c.encode(excludedSubfolders, forKey: .excludedSubfolders)
         let compatibilityRules = Engine.literalFolderExclusionRules(excludedSubfolders)
-        // An older waiting worker ignores the new folder field but still reads filters.
-        try c.encode(compatibilityRules + filters, forKey: .filters)
+        let presetRules = Engine.presetExclusionRules(exclusionPresets)
+        // Older waiting workers still read filters even when they do not know the new scope fields.
+        try c.encode(compatibilityRules + presetRules + filters, forKey: .filters)
         if !compatibilityRules.isEmpty {
             try c.encode(compatibilityRules.count, forKey: .folderExclusionFilterCount)
         }
+        if !exclusionPresets.isEmpty {
+            try c.encode(exclusionPresets, forKey: .exclusionPresets)
+            try c.encode(filters, forKey: .customFilters)
+        }
+        if !presetRules.isEmpty { try c.encode(presetRules.count, forKey: .presetExclusionFilterCount) }
         try c.encodeIfPresent(sourceIdentity, forKey: .sourceIdentity)
         try c.encode(mode, forKey: .mode)
         try c.encode(compareByChecksum, forKey: .compareByChecksum)
@@ -210,6 +240,7 @@ public struct TransferProgress: Codable, Hashable, Sendable {
     public var pauseReason: String?
     public var googleDriveLimit: GoogleDriveLimit?
     var confirmedUploads: ConfirmedUploads?
+    var transferActivity: TransferActivity?
     var discoveredUploadBytes: Int64?
     var lastRate: TransferRate?
 
@@ -234,6 +265,9 @@ public struct TransferProgress: Codable, Hashable, Sendable {
         }
         if let confirmedUploads {
             next.confirmedUploads = confirmedUploads.adding(other.confirmedUploads ?? ConfirmedUploads())
+        }
+        if let transferActivity {
+            next.transferActivity = transferActivity.adding(other.transferActivity ?? TransferActivity())
         }
         if let discoveredUploadBytes {
             next.discoveredUploadBytes = discoveredUploadBytes + (other.discoveredUploadBytes ?? 0)
@@ -285,6 +319,7 @@ public struct PairReport: Codable, Hashable, Identifiable, Sendable {
     var discoveredUploadTotalBytes: Int64?
     var uploadSizesIncomplete: Bool?
     var lastTransferRate: TransferRate?
+    var recordedActivity: TransferActivity?
 }
 
 public struct RunReport: Codable, Hashable, Identifiable, Sendable {
@@ -298,6 +333,8 @@ public struct RunReport: Codable, Hashable, Identifiable, Sendable {
     public var state: RunState
     public var message: String?
     public var resumeAt: Date?
+    public var backupSettingsChanged: Bool?
+    public var selectedPairID: UUID?
     public var pairs: [PairReport]
     public var googleDriveLimit: GoogleDriveLimit? = nil
 

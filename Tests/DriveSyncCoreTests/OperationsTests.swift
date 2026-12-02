@@ -207,7 +207,7 @@ struct OperationsTests {
             profile.schedule.enabled = true
             try fixture.save(profile)
             let initialEngine = try fixture.engine("""
-                printf '%s\n' '{"level":"info","msg":"Copied (new)","object":"Completed.jpg","size":100}' >&2
+                printf '%s\n' '{"level":"info","msg":"Copied (new)","object":"2024/Nested/Completed.jpg","size":100,"time":"2026-12-02T11:40:04.12-05:00"}' >&2
                 printf '%s\n' '{"stats":{"bytes":500,"totalBytes":1600,"totalTransfers":3,"speed":120,"transferring":[{"name":"Still Uploading.jpg","bytes":150,"size":500}]}}' >&2
                 printf '%s\n' '{"level":"error","msg":"Failed to copy: googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded"}' >&2
                 exit 1
@@ -220,6 +220,10 @@ struct OperationsTests {
             #expect(stopped.transferSummary.uploadedBytes == 100)
             #expect(stopped.transferSummary.lastRate?.bytesPerSecond == 120)
             #expect(stopped.transferSummary.lastRate?.measuredAt != nil)
+            #expect(stopped.recentUploads.map(\.relativePath) == ["2024/Nested/Completed.jpg"])
+            #expect(stopped.recentUploads.first?.completedAt != nil)
+            #expect(stopped.pairs[0].currentUploads.isEmpty)
+            #expect(stopped.pairs[0].folderActivity.first?.folder == "2024")
 
             let retryPath = "retries/\(profile.id.uuidString).json"
             var retry = try fixture.retry(profile.id)
@@ -233,6 +237,7 @@ struct OperationsTests {
                 """)
             _ = try fixture.command(["__nightly", profile.id.uuidString], engine: blockedEngine)
             #expect(try fixture.report().transferSummary == stopped.transferSummary)
+            #expect(try fixture.report().recentUploads == stopped.recentUploads)
 
             retry = try fixture.retry(profile.id)
             retry.report.resumeAt = Date().addingTimeInterval(-60)
@@ -244,6 +249,9 @@ struct OperationsTests {
             #expect(!finished.transferSummary.totalIsPartial)
             #expect(finished.transferSummary.uploadedBytes == 104)
             #expect(finished.transferSummary.lastRate == stopped.transferSummary.lastRate)
+            #expect(finished.recentUploads.map(\.relativePath) == ["file.txt", "2024/Nested/Completed.jpg"])
+            #expect(finished.recentUploads.first?.completedAt != nil)
+            #expect(finished.recentUploads.last?.id == stopped.recentUploads.first?.id)
         }
     }
 

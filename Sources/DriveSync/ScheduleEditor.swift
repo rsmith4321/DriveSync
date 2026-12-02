@@ -20,7 +20,7 @@ struct ScheduleEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             FolderDialogHeading(title: "Backup Schedule", detail: profile.name,
-                                symbol: "clock.fill", tint: .indigo)
+                                symbol: "clock.fill", tone: .mac)
             Divider()
             Form {
                 Section {

@@ -23,6 +23,19 @@ enum CompareState {
     case failed(String)
 }
 
+struct PairSettingsSaveWarning: Identifiable {
+    let id = UUID()
+    let active: Bool
+    let retry: Bool
+    let apply: () -> Void
+
+    var message: String {
+        let activeMessage = active ? "The current backup keeps using its original folder settings. " : ""
+        let retryMessage = retry ? "The queued retry won’t resume with these changes. " : ""
+        return activeMessage + retryMessage + "Completed files stay on Google Drive. A fresh Update compares the folders again, skips matching files, and uploads changes. Interrupted files may restart."
+    }
+}
+
 final class CancelBox: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
@@ -35,6 +48,7 @@ final class CancelBox: @unchecked Sendable {
 @MainActor
 @Observable
 final class AppModel {
+    private let folderSizeStore = FolderSizeStore()
     var profiles: [Profile] = []
     var connections: [Connection] = []
     var status: RunReport?
@@ -47,6 +61,7 @@ final class AppModel {
     }
     var alert: String?
     var confirmDelete: Profile?
+    var pendingPairSave: PairSettingsSaveWarning?
 
     private var comparisonDestination: ComparisonDestination?
     @ObservationIgnored private var compareCancels: [UUID: CancelBox] = [:]
@@ -79,6 +94,7 @@ final class AppModel {
                 openBackups()
             }
             connections = try Connections.all()
+            folderSizeStore.configure(profiles, connections: connections)
         } catch {
             alert = error.localizedDescription
         }
@@ -102,9 +118,19 @@ final class AppModel {
     func profile(_ id: UUID) -> Profile? { profiles.first { $0.id == id } }
 
     func liveReport(for profile: UUID) -> RunReport? {
-        guard let status, status.profileID == profile, status.state.isActive || status.state == .quota else { return nil }
-        return status
+        if let status, status.profileID == profile, status.state.isActive || status.state == .quota { return status }
+        return RunStore.waitingStatus(profileID: profile)
     }
+
+    func loadFolderNames(for profile: Profile) { folderSizeStore.loadFolderNames(for: profile) }
+    func topLevelFolders(for pairID: UUID) -> [String] { folderSizeStore.topLevelFolders[pairID] ?? [] }
+
+    func folderSizeInventory(for profileID: UUID) -> FolderSizeInventory? {
+        folderSizeStore.inventories[profileID]
+    }
+
+    func refreshFolderSizes(for profile: Profile) { folderSizeStore.refresh(profile) }
+    func cancelFolderSizes(for profileID: UUID) { folderSizeStore.cancel(profileID) }
 
     func lastFinishedReport(for profileID: UUID) -> RunReport? {
         (history + [status].compactMap { $0 })
@@ -148,11 +174,32 @@ final class AppModel {
         do {
             let saved = try ProfileStore.save(profile)
             reload()
+            refreshStatus()
             if case .profile = selection {} else { selection = .profile(saved.id) }
             return true
         } catch {
             alert = error.localizedDescription
             return false
+        }
+    }
+
+    func savePairChanges(_ proposed: Profile, onWarning: ((PairSettingsSaveWarning) -> Void)? = nil,
+                         onSaved: @escaping () -> Void = {}) {
+        let apply = { [weak self] in
+            if self?.save(proposed) == true { onSaved() }
+        }
+        do {
+            if let current = try ProfileStore.load(proposed.id) {
+                let impact = try RunStore.settingsChangeImpact(from: current, to: proposed)
+                if impact.active || impact.retry {
+                    let warning = PairSettingsSaveWarning(active: impact.active, retry: impact.retry, apply: apply)
+                    if let onWarning { onWarning(warning) } else { pendingPairSave = warning }
+                    return
+                }
+            }
+            apply()
+        } catch {
+            alert = error.localizedDescription
         }
     }
 
@@ -206,6 +253,36 @@ final class AppModel {
         } catch {
             alert = error.localizedDescription
         }
+    }
+
+    func freshUpdateScope(for report: RunReport) -> (profile: Profile, onlyPair: UUID?)? {
+        guard report.backupSettingsChanged == true, !isRunning,
+              let profile = profile(report.profileID) else { return nil }
+        return freshUpdateScope(for: report, in: profile)
+    }
+
+    func startFreshUpdate(after report: RunReport) {
+        do {
+            guard let profile = try ProfileStore.load(report.profileID),
+                  let scope = freshUpdateScope(for: report, in: profile) else {
+                reload()
+                alert = "The saved folder pairs changed. Review the backup settings before starting it again."
+                return
+            }
+            start(scope.profile, onlyPair: scope.onlyPair)
+        } catch {
+            alert = error.localizedDescription
+        }
+    }
+
+    private func freshUpdateScope(for report: RunReport, in profile: Profile) -> (profile: Profile, onlyPair: UUID?)? {
+        guard !profile.pairs.isEmpty else { return nil }
+        if let id = report.selectedPairID {
+            guard profile.pairs.contains(where: { $0.id == id && $0.mode == .update }) else { return nil }
+            return (profile, id)
+        }
+        guard profile.pairs.allSatisfy({ $0.mode == .update }) else { return nil }
+        return (profile, nil)
     }
 
     func pause() { perform { try RunStore.pause() } }
@@ -279,10 +356,12 @@ final class AppModel {
                 current.pairs[index].filters.removeAll { $0 == rule }
                 current.pairs[index].filters.insert(rule, at: 0)
             }
-            if save(current), let saved = profile(profileID),
-               let updatedPair = saved.pairs.first(where: { $0.id == pair.id }) {
-                compare(updatedPair, in: saved)
-            }
+            savePairChanges(current, onSaved: { [weak self] in
+                if let self, let saved = self.profile(profileID),
+                   let updatedPair = saved.pairs.first(where: { $0.id == pair.id }) {
+                    self.compare(updatedPair, in: saved)
+                }
+            })
         } catch {
             alert = error.localizedDescription
         }
@@ -290,5 +369,16 @@ final class AppModel {
 
     func isComparing(_ profile: Profile) -> Bool {
         profile.pairs.contains { if case .running = compares[$0.id] { true } else { false } }
+    }
+}
+
+extension View {
+    func confirmPairSettingsSave(_ warning: Binding<PairSettingsSaveWarning?>) -> some View {
+        alert(item: warning) { warning in
+            Alert(title: Text("Save folder changes for the next backup?"),
+                  message: Text(warning.message),
+                  primaryButton: .default(Text("Save for Next Backup"), action: warning.apply),
+                  secondaryButton: .cancel(Text("Keep Editing")))
+        }
     }
 }

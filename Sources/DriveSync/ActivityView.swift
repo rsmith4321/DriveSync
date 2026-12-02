@@ -9,14 +9,25 @@ struct ActivityView: View {
             if let report = model.status, report.state.isActive || report.state == .quota {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        LiveProgressCard(report: report, compact: false)
-                        PairStatusList(report: report)
+                        if let profile = model.profile(report.profileID), !profile.pairs.isEmpty {
+                            LiveProgressCard(report: report, compact: true)
+                            FolderActivityDashboard(profile: profile)
+                        } else {
+                            LiveProgressCard(report: report, compact: false)
+                            PairStatusList(report: report)
+                        }
                     }
                     .padding(20)
                 }
             } else if let report = model.status {
                 ScrollView {
-                    ReportDetail(report: report).padding(20)
+                    VStack(alignment: .leading, spacing: 16) {
+                        ReportDetail(report: report)
+                        if let profile = model.profile(report.profileID), !profile.pairs.isEmpty {
+                            FolderActivityDashboard(profile: profile)
+                        }
+                    }
+                    .padding(20)
                 }
             } else {
                 ContentUnavailableView("Nothing is uploading", systemImage: "icloud",
@@ -42,6 +53,9 @@ struct LiveProgressCard: View {
                 controls
             }
             TransferSummaryView(report: report)
+            if report.backupSettingsChanged == true {
+                BackupSettingsChangedNotice(report: report)
+            }
             if report.state == .quota || progress.googleDriveLimit?.retrying == true {
                 GoogleLimitNotice(report: report)
             }
@@ -91,7 +105,8 @@ struct LiveProgressCard: View {
     private func title(_ progress: TransferProgress) -> String {
         switch report.state {
         case .paused: return "\(report.profileName): \(progress.pauseReason ?? "Paused")"
-        case .quota: return "\(report.profileName) is waiting for Google Drive"
+        case .quota:
+            return report.backupSettingsChanged == true ? "\(report.profileName) needs a fresh backup" : "\(report.profileName) is waiting for Google Drive"
         case .pending: return "\(report.profileName): starting…"
         default:
             if let pair = report.pairs.first(where: { $0.state == .running }) {
@@ -159,15 +174,15 @@ struct TransferSummaryView: View {
         let summary = report.transferSummary
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 16)],
                   alignment: .leading, spacing: 12) {
-            metric("Total to upload", symbol: "tray.full", tint: .blue,
+            metric("Total to upload", symbol: "tray.full", tone: .mac,
                    value: summary.totalBytes.map(bytes) ?? "Unknown",
                    note: summary.totalIsPartial ? "Discovered so far" : "This backup")
-            metric("Uploaded to Drive", symbol: "checkmark.icloud", tint: .green,
+            metric("Uploaded to Drive", symbol: "checkmark.icloud", tone: .drive,
                    value: summary.uploadedBytesIsPartial && summary.uploadedBytes == 0
                        ? "Size unavailable" : bytes(summary.uploadedBytes),
                    note: summary.uploadedBytesIsPartial && summary.uploadedBytes > 0
                        ? "Known file sizes" : uploadedFileCount(report.uploadedFiles) + " completed")
-            metric("Last transfer rate", symbol: "speedometer", tint: .indigo,
+            metric("Last transfer rate", symbol: "speedometer", tone: .change,
                    value: summary.lastRate.map { Format.speed($0.bytesPerSecond) } ?? "—",
                    note: summary.lastRate?.measuredAt?.formatted(date: .abbreviated, time: .shortened)
                        ?? (summary.lastRate == nil ? "No sample yet" : "Last recorded"))
@@ -177,10 +192,10 @@ struct TransferSummaryView: View {
 
     private func bytes(_ size: Int64) -> String { size == 0 ? "0 B" : Format.bytes(size) }
 
-    private func metric(_ title: String, symbol: String, tint: Color, value: String, note: String) -> some View {
+    private func metric(_ title: String, symbol: String, tone: IconTone, value: String, note: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
-                Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true)
+                Image(systemName: symbol).iconTint(tone).accessibilityHidden(true)
                 Text(title).foregroundStyle(.secondary)
             }
             .font(.caption.weight(.medium))
@@ -204,13 +219,13 @@ struct GoogleLimitNotice: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.orange)
                 Text(explanation.summary)
-                if report.state == .quota {
+                if report.state == .quota && report.backupSettingsChanged != true {
                     if let next = report.resumeAt {
                         Text("Next DriveSync check \(next.formatted(date: .abbreviated, time: .shortened)).")
                     } else if let message = report.message {
                         Text(message)
                     }
-                } else if report.state.isActive && limit?.retrying == true {
+                } else if report.state.isActive && limit?.retrying == true && report.backupSettingsChanged != true {
                     Text("DriveSync is retrying. You can leave this backup running.")
                 }
                 if let limit {
@@ -227,6 +242,31 @@ struct GoogleLimitNotice: View {
                 .padding(.top, 4)
             }
             .font(.caption)
+        }
+        .font(.callout)
+    }
+}
+
+struct BackupSettingsChangedNotice: View {
+    @Environment(AppModel.self) private var model
+    let report: RunReport
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Folder settings changed", systemImage: "folder.badge.gearshape")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.orange)
+            if report.state.isActive {
+                Text("This backup is using its original folder settings. The saved settings take effect on the next backup.")
+            } else {
+                Text("The old backup can’t resume with the new settings. Completed files stay on Google Drive. A fresh Update compares again, skips matching files, and uploads changes. Interrupted files may restart.")
+                if model.freshUpdateScope(for: report) != nil,
+                   model.status?.id == report.id || model.liveReport(for: report.profileID)?.id == report.id {
+                    Button("Start Fresh Update") { model.startFreshUpdate(after: report) }
+                } else if model.profile(report.profileID) != nil {
+                    Button("Review Backup Settings") { model.openProfile(report.profileID) }
+                }
+            }
         }
         .font(.callout)
     }

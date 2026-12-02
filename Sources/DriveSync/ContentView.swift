@@ -109,7 +109,26 @@ private struct BackupsOverview: View {
                         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
                         .padding([.horizontal, .top], 16)
                     }
-                    backupList
+                    if let profile = model.profiles.first, model.profiles.count == 1, !profile.pairs.isEmpty {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if model.liveReport(for: profile.id) == nil {
+                                    HStack {
+                                        ProfileSidebarRow(profile: profile)
+                                        Spacer()
+                                        Button("Open Backup") { model.openProfile(profile.id) }
+                                    }
+                                    if let previous = model.lastFinishedReport(for: profile.id) {
+                                        LastTransferSummaryCard(report: previous)
+                                    }
+                                }
+                                FolderActivityDashboard(profile: profile)
+                            }
+                            .padding(16)
+                        }
+                    } else {
+                        backupList
+                    }
                 }
             }
         }
@@ -158,7 +177,7 @@ struct ProfileSidebarRow: View {
             }
         } icon: {
             Image(systemName: icon)
-                .foregroundStyle(iconColor)
+                .iconTint(iconTone)
         }
     }
 
@@ -172,16 +191,17 @@ struct ProfileSidebarRow: View {
         }
     }
 
-    private var iconColor: Color {
+    private var iconTone: IconTone? {
         switch live?.state {
-        case .running, .pending: .accentColor
-        case .paused, .quota: .orange
-        default: .secondary
+        case .running, .pending: .mac
+        case .paused, .quota: .warning
+        default: profile.pairs.isEmpty ? nil : .drive
         }
     }
 
     private var subtitle: String {
         if let live {
+            if live.state == .quota && live.backupSettingsChanged == true { return "Needs a fresh backup" }
             if let p = live.liveProgress, p.totalBytes > 0, live.state == .running {
                 return "Uploading · \(Int((p.fraction ?? 0) * 100))%"
             }

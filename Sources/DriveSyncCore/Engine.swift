@@ -125,11 +125,28 @@ public enum Engine {
         return out
     }
 
+    static func presetExclusionRules(_ presets: [ExclusionPreset]) -> [String] {
+        ExclusionPreset.ordered(presets).flatMap { preset in
+            switch preset {
+            case .developmentCaches:
+                ["node_modules", ".build", "DerivedData", "__pycache__", ".pytest_cache", ".mypy_cache",
+                 ".ruff_cache", ".next/cache", ".turbo/cache", ".wrangler/tmp", ".idea/caches",
+                 ".parcel-cache"].map { "- \($0)/**" }
+            case .lightroomCaches:
+                // Both ordinary and Smart Previews have this package suffix.
+                ["- * Previews.lrdata/**", "- Camera Raw Cache/**", "- CameraRaw/Cache/**",
+                 "- Adobe Camera Raw 2/**", "- Adobe Camera Raw BigTableGroupCache/**"]
+            case .temporaryFiles:
+                ["- *.tmp", "- *.temp"]
+            }
+        }
+    }
+
     public static func filterRules(for pair: FolderPair) -> [String] {
         // rclone uses the first applicable rule. A selected folder exclusion takes
         // precedence over an include rule that would otherwise copy from that folder.
         let folderExclusions = literalFolderExclusionRules(pair.excludedSubfolders)
-        var rules = defaultExcludes + folderExclusions + pair.filters
+        var rules = defaultExcludes + folderExclusions + presetExclusionRules(pair.exclusionPresets) + pair.filters
         if !pair.includeSubfolders.isEmpty {
             if pair.filters.contains(where: { $0.hasPrefix("+ ") }) {
                 // rclone uses the first matching rule. Establish the folder boundary before
@@ -394,7 +411,7 @@ public enum Engine {
     private static func step(_ args: [String], env: [String: String], pair: FolderPair,
                              deadline: Date?, allowOverrun: Bool = false,
                              control: @escaping () -> RunControl, progress: @escaping (TransferProgress) -> Void) throws -> PairOutcome {
-        var log = LogReader(measuresTransfers: true)
+        var log = LogReader(measuresTransfers: true, pairID: pair.id)
         let result = try Rclone.stream(args, environment: env, control: control, onPauseChange: { reason in
             log.progress.paused = reason != nil
             log.progress.pauseReason = reason
@@ -538,6 +555,7 @@ final class TreeBuilder {
 /// Turns rclone's JSON log records into progress, counts and plain-language errors.
 struct LogReader {
     private let measuresTransfers: Bool
+    private let pairID: UUID?
     var progress = TransferProgress()
     var endedRateLimited = false
     var durationLimit = false
@@ -548,8 +566,9 @@ struct LogReader {
     var copiedBytes: Int64 { copies.bytes }
     var deletedFiles: Int64 = 0
 
-    init(measuresTransfers: Bool = false) {
+    init(measuresTransfers: Bool = false, pairID: UUID? = nil) {
         self.measuresTransfers = measuresTransfers
+        self.pairID = pairID
     }
 
     /// Used by read-only Drive commands that capture stderr rather than stream progress.
@@ -570,6 +589,7 @@ struct LogReader {
             progress.pauseReason = previous.pauseReason
             progress.googleDriveLimit = previous.googleDriveLimit
             progress.confirmedUploads = previous.confirmedUploads
+            progress.transferActivity = previous.transferActivity
             progress.discoveredUploadBytes = previous.discoveredUploadBytes
             progress.lastRate = previous.lastRate
             if measuresTransfers { measure(stats, after: previous, at: now) }
@@ -581,14 +601,24 @@ struct LogReader {
         let lower = message.lowercased()
         let level = (record["level"] as? String) ?? ""
         let object = record["object"] as? String
-        if level == "info", object != nil, lower.hasPrefix("copied (") {
+        if level == "info", let object, lower.hasPrefix("copied (") {
+            let rawSize = (record["size"] as? NSNumber)?.int64Value
+            let size = rawSize.flatMap { $0 >= 0 ? $0 : nil }
             copies.files += 1
-            if let size = (record["size"] as? NSNumber)?.int64Value, size >= 0 {
+            if let size {
                 copies.bytes += size
             } else {
                 copies.sizesIncomplete = true
             }
             if measuresTransfers { progress.confirmedUploads = copies }
+            if measuresTransfers, let pairID, let path = TransferActivity.relativePath(object) {
+                let event = RecentUpload(id: UUID(), pairID: pairID, relativePath: path, size: size,
+                                         completedAt: TransferActivity.completionDate(record["time"]), observedAt: now)
+                var activity = progress.transferActivity ?? TransferActivity()
+                activity.record(event)
+                progress.transferActivity = activity
+                progress.current.removeAll { $0.name == path }
+            }
         }
         if level == "info", object != nil, lower == "moved into backup dir" || lower == "deleted" {
             deletedFiles += 1
@@ -728,8 +758,9 @@ struct LogReader {
         p.speed = (stats["speed"] as? NSNumber)?.doubleValue ?? 0
         p.eta = (stats["eta"] as? NSNumber)?.doubleValue
         if let transferring = stats["transferring"] as? [[String: Any]] {
-            p.current = transferring.prefix(16).map { item in
-                CurrentFile(name: item["name"] as? String ?? "",
+            p.current = transferring.prefix(16).compactMap { item in
+                guard let name = item["name"] as? String, let path = TransferActivity.relativePath(name) else { return nil }
+                return CurrentFile(name: path,
                             bytes: (item["bytes"] as? NSNumber)?.int64Value ?? 0,
                             size: (item["size"] as? NSNumber)?.int64Value ?? 0,
                             percentage: (item["percentage"] as? NSNumber)?.intValue ?? 0)

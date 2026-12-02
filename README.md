@@ -6,7 +6,7 @@ with the app closed. Uploads use [rclone](https://rclone.org), which ships insid
 
 ## Install
 
-Download **DriveSync-0.3.1-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
+Download **DriveSync-0.3.2-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
 **DriveSync.app** to Applications, and open it. Both DriveSync and its sync engine run natively
 on Apple silicon without Rosetta.
 [DriveSync website](https://drivesyncapp.com/) · [Download DriveSync](https://github.com/rsmith4321/DriveSync/releases/latest)
@@ -15,7 +15,9 @@ on Apple silicon without Rosetta.
 
 Open **Backups**, then select a backup. **Compare** opens in the same window. Use **Back to** the backup to return to its settings and **Back to Backups** to see every backup. The transfer summary shows this run’s discovered upload total, completed upload sizes, and most recent transfer rate. It stays visible while the run waits for Google Drive, and Reports keeps the figures afterward.
 
+- **Folder Activity** shows top-level folders on the Mac next to their Drive destinations. **Refresh Sizes** measures both sides on demand, using the backup’s exclusions. The app remembers the date and folder totals. Current transfers and the five most recent confirmed uploads appear above the folder rows. Use Compare for individual file changes.
 - **Folders to Back Up** lets you choose a source once. Select **Whole Folder**, expand any branch, and uncheck the folders to skip. New folders are included automatically unless they fall under an exclusion. Existing pairs using **Only Selected Subfolders** keep their saved selection.
+- **Exclusion Presets** in the folder-pair editor can skip development caches, Lightroom previews and Camera Raw cache, or temporary files. Each checkbox is optional. The Lightroom option includes Smart Previews, which can be rebuilt when the originals are available. Compare, Update, Mirror and Refresh Sizes all use the selection. Excluded files already on Drive stay in place.
 - **Compare** previews changes in a folder tree. Search the displayed paths or filter by status. Update identifies newer Drive copies separately. Unchanged files are counted per folder. Select checksum comparison in the pair settings when you need to detect changes with the same size and modification time.
 - **Update or Mirror**, switched per folder pair (like FreeFileSync's sync variants):
   - **Update** uploads missing files and local changes, preserves newer Drive copies, and leaves destination-only files in place.
@@ -32,6 +34,8 @@ Open **Backups**, then select a backup. **Compare** opens in the same window. Us
 - **Command line** for scripts, e.g. to run after another backup job:
   `drivesync run --profile "Photo Archive"` (install it from Settings), and
   `drivesync mode --profile "Photo Archive" mirror` to switch modes. When adding a pair, repeat `--exclude-folder "relative/path"` for each folder to skip.
+
+When you change an active or waiting backup’s folder selection, DriveSync explains which run the change affects. Saving the change keeps completed copies in Drive. A fresh Update compares the new selection and skips files that still match.
 
 ## Connect Google Drive
 

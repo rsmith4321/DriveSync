@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct PairEditor: View {
+    @State private var pendingPairSave: PairSettingsSaveWarning?
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let profile: Profile
@@ -61,21 +62,11 @@ struct PairEditor: View {
                             .fixedSize(horizontal: false, vertical: true)
                     } icon: {
                         Image(systemName: pair.mode == .mirror ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
-                            .foregroundStyle(pair.mode == .mirror ? Color.orange : .green)
-                            .foregroundStyle(pair.mode == .mirror ? .orange : .green)
+                            .iconTint(pair.mode == .mirror ? .warning : .drive)
                     }
                     .font(.callout)
                 } header: {
                     Text("Sync Mode")
-                }
-
-                Section {
-                    Toggle("Verify file contents with checksums", isOn: $pair.compareByChecksum)
-                } header: {
-                    Text("Comparison")
-                } footer: {
-                    Text("Compares file hashes when available, catching changes that keep the same size and modification time. Checking a large folder may take longer.")
-                        .foregroundStyle(.secondary)
                 }
 
                 Section {
@@ -90,6 +81,26 @@ struct PairEditor: View {
                     Text(pair.includeSubfolders.isEmpty
                          ? "New folders are included automatically unless they are inside an excluded folder."
                          : "Only your selected top-level subfolders are backed up.")
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    exclusionToggle(.developmentCaches, title: "Development caches",
+                                    detail: "Skip generated folders such as node_modules, .build, and DerivedData.")
+                    exclusionToggle(.lightroomCaches, title: "Lightroom previews and Camera Raw cache",
+                                    detail: "Skip standard and Smart Previews and Camera Raw cache. Lightroom needs your original photos to rebuild previews.")
+                    exclusionToggle(.temporaryFiles, title: "Temporary files",
+                                    detail: "Skip files ending in .tmp or .temp.")
+                } header: {
+                    Text("Exclusion Presets")
+                }
+
+                Section {
+                    Toggle("Verify file contents with checksums", isOn: $pair.compareByChecksum)
+                } header: {
+                    Text("Comparison")
+                } footer: {
+                    Text("Compares file hashes when available, catching changes that keep the same size and modification time. Checking a large folder may take longer.")
                         .foregroundStyle(.secondary)
                 }
 
@@ -126,6 +137,7 @@ struct PairEditor: View {
             .padding(16)
         }
         .frame(width: 640, height: 680)
+        .confirmPairSettingsSave($pendingPairSave)
         .onAppear {
             filtersText = pair.filters.joined(separator: "\n")
             if pair.remote.isEmpty { pair.remote = model.connections.first?.name ?? "" }
@@ -149,17 +161,17 @@ struct PairEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(isNew ? "Add Folder Pair" : "Edit Folder Pair").font(.headline)
             HStack(spacing: 14) {
-                endpoint(IconTile(symbol: pair.source.isEmpty ? "folder.badge.plus" : "folder.fill", tint: .blue, size: 40),
+                endpoint(IconTile(symbol: pair.source.isEmpty ? "folder.badge.plus" : "folder.fill", tone: .mac, size: 40),
                          title: pair.source.isEmpty ? "Choose or drop a folder" : URL(fileURLWithPath: pair.source).lastPathComponent,
                          detail: "On this Mac")
                 VStack(spacing: 2) {
                     Image(systemName: pair.mode.symbol)
                         .font(.title2.weight(.semibold))
-                        .foregroundStyle(pair.mode == .mirror ? .red : .secondary)
+                        .iconTint(pair.mode == .mirror ? .change : .mac)
                     Text(pair.mode.label).font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(width: 60)
-                endpoint(IconTile(symbol: "icloud.fill", tint: .green, size: 40),
+                endpoint(IconTile(symbol: "icloud.fill", tone: .drive, size: 40),
                          title: pair.destination.isEmpty ? "Choose a Drive folder" : (pair.destination.split(separator: "/").last.map(String.init) ?? pair.destination),
                          detail: pair.remote.isEmpty ? "Google Drive" : "Google Drive · \(pair.remote)")
             }
@@ -204,6 +216,28 @@ struct PairEditor: View {
         return "Whole folder"
     }
 
+    private func exclusionToggle(_ preset: ExclusionPreset, title: String, detail: String) -> some View {
+        Toggle(isOn: Binding(get: {
+            pair.exclusionPresets.contains(preset)
+        }, set: { enabled in
+            if enabled {
+                guard !pair.exclusionPresets.contains(preset) else { return }
+                pair.exclusionPresets.append(preset)
+            } else {
+                pair.exclusionPresets.removeAll { $0 == preset }
+            }
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .toggleStyle(.checkbox)
+    }
+
     private func setSource(_ url: URL) {
         guard pair.source != url.path else { return }
         pair.source = url.path
@@ -218,9 +252,9 @@ struct PairEditor: View {
         } else {
             copy.pairs.append(pair)
         }
-        if model.save(copy) {
+        model.savePairChanges(copy, onWarning: { pendingPairSave = $0 }, onSaved: {
             dismiss()
-        }
+        })
     }
 }
 
@@ -246,7 +280,7 @@ struct DriveBrowser: View {
         let request = listing.request
         VStack(alignment: .leading, spacing: 0) {
             FolderDialogHeading(title: "Choose a Drive Folder", detail: remote,
-                                symbol: "icloud.fill", tint: .green)
+                                symbol: "icloud.fill", tone: .drive)
             Divider()
             HStack(spacing: 8) {
                 Button {
@@ -288,7 +322,7 @@ struct DriveBrowser: View {
                         Label {
                             Text(folder.name)
                         } icon: {
-                            Image(systemName: "folder.fill").foregroundStyle(.blue)
+                            Image(systemName: "folder.fill").iconTint(.drive)
                         }
                     }
                     .listStyle(.inset)

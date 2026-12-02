@@ -32,6 +32,11 @@ struct ConfirmedUploads: Codable, Hashable, Sendable {
     }
 }
 
+struct TransferAttemptBaseline {
+    let confirmed: ConfirmedUploads
+    let activity: TransferActivity?
+}
+
 extension PairReport {
     public var transferSummary: TransferSummary {
         // A legacy report never distinguished an absent copy size from zero.
@@ -56,26 +61,34 @@ extension PairReport {
                                lastRate: lastTransferRate ?? progress?.lastRate ?? legacyRate)
     }
 
-    mutating func beginTransferAttempt() -> ConfirmedUploads {
+    mutating func beginTransferAttempt() -> TransferAttemptBaseline {
         let summary = transferSummary
         let base = ConfirmedUploads(files: uploadedFiles, bytes: uploadedBytes, sizesIncomplete: summary.uploadedBytesIsPartial)
         discoveredUploadTotalBytes = summary.totalBytes
         uploadSizesIncomplete = base.sizesIncomplete
         lastTransferRate = summary.lastRate
         progress = nil
-        return base
+        return TransferAttemptBaseline(confirmed: base, activity: recordedActivity)
     }
 
-    mutating func recordTransferProgress(_ measurement: TransferProgress, after base: ConfirmedUploads) {
+    mutating func recordTransferProgress(_ measurement: TransferProgress, after base: TransferAttemptBaseline) {
         progress = measurement
-        let confirmed = base.adding(measurement.confirmedUploads ?? ConfirmedUploads())
+        progress?.transferActivity = nil
+        // The same cumulative stats can be published live and again on exit.
+        // Rebuild from the fixed attempt baseline on both paths.
+        if let previous = base.activity {
+            recordedActivity = previous.adding(measurement.transferActivity ?? TransferActivity())
+        } else {
+            recordedActivity = measurement.transferActivity
+        }
+        let confirmed = base.confirmed.adding(measurement.confirmedUploads ?? ConfirmedUploads())
         uploadedFiles = confirmed.files
         uploadedBytes = confirmed.bytes
         uploadSizesIncomplete = confirmed.sizesIncomplete
         if let observed = measurement.discoveredUploadBytes {
             // Stats are scoped to an invocation. The completed copies from
             // earlier attempts belong to the overall backup, not these stats.
-            discoveredUploadTotalBytes = max(discoveredUploadTotalBytes ?? 0, base.bytes + observed)
+            discoveredUploadTotalBytes = max(discoveredUploadTotalBytes ?? 0, base.confirmed.bytes + observed)
         }
         if let rate = measurement.lastRate { lastTransferRate = rate }
     }

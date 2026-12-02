@@ -4,16 +4,11 @@ struct FolderDialogHeading: View {
     let title: String
     let detail: String
     let symbol: String
-    let tint: Color
+    let tone: IconTone
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.title3.weight(.medium))
-                .foregroundStyle(tint)
-                .frame(width: 36, height: 36)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-                .accessibilityHidden(true)
+            IconTile(symbol: symbol, tone: tone, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.title3.weight(.semibold))
                 Text(detail).font(.callout).foregroundStyle(.secondary)

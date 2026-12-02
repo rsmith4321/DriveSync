@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- The main window shows top-level Mac folders alongside their Drive destinations, current transfer activity, and the five most recent confirmed uploads. Refresh Sizes measures each side using the backup’s filters and keeps the dated totals for later.
+- Folder pairs have optional exclusions for development caches, Lightroom previews (including Smart Previews) and Camera Raw cache, and temporary files. Compare, backups and folder sizes share the rules. Mirror preserves excluded copies on Drive.
+- DriveSync warns before saving a folder change that affects a running backup or a waiting retry. The notice explains how to restart with the updated selection and how matching files already on Drive are skipped. Update backups can be restarted from the notice when the previous run is no longer active.
+- Folder pairs, the backup overview, and other app icons use a consistent Drive-inspired palette with light, dark and increased-contrast variants.
+
 ## 0.3.1
 
 - Open a backup from the new Backups overview. Compare opens in the main window with a Back button that keeps the comparison available.

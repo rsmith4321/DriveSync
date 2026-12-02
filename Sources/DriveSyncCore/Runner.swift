@@ -55,11 +55,56 @@ public enum RunStore {
             if let url = try? controlURL(report.id) { JSON.remove(url) }
             try? finish(&report)
         }
-        if report.state == .quota, let retry = try? JSON.read(Job.self, at: retryURL(report.profileID)),
-           retry.report.id == report.id {
-            report.resumeAt = retry.report.resumeAt
+        if report.state == .quota, let waiting = waitingStatus(profileID: report.profileID), waiting.id == report.id {
+            report = waiting
+        } else if report.state.isActive, let current = try? ProfileStore.load(report.profileID),
+                  let job = try? JSON.read(Job.self, at: jobURL(report.id)),
+                  matchingRetryProfile(current, for: job) == nil {
+            report.backupSettingsChanged = true
         }
         return report
+    }
+
+    public static func waitingStatus(profileID: UUID) -> RunReport? {
+        guard let retry = try? JSON.read(Job.self, at: retryURL(profileID)) else { return nil }
+        var report = retry.report
+        report.selectedPairID = selectedPairID(for: retry)
+        if let current = try? ProfileStore.load(profileID), matchingRetryProfile(current, for: retry) == nil {
+            report.backupSettingsChanged = true
+            report.resumeAt = nil
+            report.message = "A fresh backup is needed because the folder settings changed."
+        }
+        return report
+    }
+
+    static func settingsChangeAffects(_ job: Job, from current: Profile, to proposed: Profile) -> Bool {
+        job.profile.id == proposed.id && matchingRetryProfile(proposed, for: job) == nil
+            && retryPairs(current, for: job) != retryPairs(proposed, for: job)
+    }
+
+    /// A saved edit affects only the folder pairs recorded by the specific run or retry.
+    public static func settingsChangeImpact(from current: Profile, to proposed: Profile) throws -> (active: Bool, retry: Bool) {
+        var active = false
+        if let report = try activeReport(), report.state.isActive, report.profileID == proposed.id {
+            if let job = try JSON.read(Job.self, at: jobURL(report.id)) {
+                active = settingsChangeAffects(job, from: current, to: proposed)
+            } else {
+                // Older running processes have no full snapshot. Compare the saved pairs
+                // represented by that report and avoid warning about unrelated settings.
+                let ids = Set(report.pairs.map(\.id))
+                let pairScope = current.pairs.filter { ids.contains($0.id) }
+                var baseline = current
+                baseline.pairs = pairScope
+                var edited = proposed
+                edited.pairs = proposed.pairs.filter { ids.contains($0.id) }
+                let legacy = Job(profile: baseline, mode: report.mode, approvals: [:], report: report)
+                active = matchingRetryProfile(edited, for: legacy) == nil
+            }
+        }
+        let retry = try JSON.read(Job.self, at: retryURL(proposed.id)).map {
+            settingsChangeAffects($0, from: current, to: proposed)
+        } ?? false
+        return (active, retry)
     }
 
     public static var isRunning: Bool {
@@ -96,6 +141,12 @@ public enum RunStore {
         return files.filter { $0.pathExtension == "json" }
             .compactMap { (try? JSON.read(RunReport.self, at: $0)) ?? nil }
             .filter { profile == nil || $0.profileID == profile }
+            .map { report in
+                if report.state == .quota, let waiting = waitingStatus(profileID: report.profileID), waiting.id == report.id {
+                    return waiting
+                }
+                return report
+            }
             .sorted { $0.startedAt > $1.startedAt }
     }
 
@@ -114,6 +165,7 @@ public enum RunStore {
         if let onlyPair { profile.pairs.removeAll { $0.id != onlyPair } }
         var job = try makeJob(profile, mode: mode, trigger: .manual, approvals: approvals)
         job.onlyPair = onlyPair
+        job.report.selectedPairID = onlyPair
         try JSON.write(job, to: jobURL(job.report.id))
         try withControlLock {
             do {
@@ -204,7 +256,6 @@ public enum RunStore {
             JSON.remove(url)
             throw fail("That backup is no longer waiting to start.")
         }
-        JSON.remove(url)
         return try execute(job, lock: lock)
     }
 
@@ -259,12 +310,15 @@ public enum RunStore {
                 job.report.trigger = .retry
                 job.report.state = .running
                 job.report.resumeAt = nil
+                try JSON.write(job, to: jobURL(job.report.id))
                 try JSON.write(job.report, to: activeURL)
                 JSON.remove(url)
             } else {
                 job.report.state = .cancelled
+                job.report.selectedPairID = selectedPairID(for: job)
                 job.report.resumeAt = nil
-                job.report.message = "The waiting retry was cancelled because the folder pairs changed."
+                job.report.backupSettingsChanged = true
+                job.report.message = "The queued retry ended because the folder pairs changed. Completed files are still on Google Drive."
                 for index in job.report.pairs.indices where job.report.pairs[index].state == .pending {
                     job.report.pairs[index].state = .cancelled
                 }
@@ -311,18 +365,29 @@ public enum RunStore {
         JSON.remove(url)
     }
 
-    private static func matchingRetryProfile(_ current: Profile, for job: Job) -> Profile? {
-        var profile = current
+    private static func selectedPairID(for job: Job) -> UUID? {
         // Earlier manual one-pair jobs did not persist the selected pair ID separately.
         let legacyPairID = job.report.trigger == .manual && job.profile.pairs.count == 1 ? job.profile.pairs.first?.id : nil
-        if let onlyPair = job.onlyPair ?? legacyPairID { profile.pairs.removeAll { $0.id != onlyPair } }
-        let withoutNames: (FolderPair) -> FolderPair = { pair in
+        return job.onlyPair ?? legacyPairID
+    }
+
+    private static func scopedRetryProfile(_ current: Profile, for job: Job) -> Profile {
+        var profile = current
+        if let onlyPair = selectedPairID(for: job) { profile.pairs.removeAll { $0.id != onlyPair } }
+        return profile
+    }
+
+    private static func retryPairs(_ current: Profile, for job: Job) -> [FolderPair] {
+        scopedRetryProfile(current, for: job).pairs.map { pair in
             var copy = pair
             copy.name = ""
             return copy
         }
-        guard profile.pairs.map(withoutNames) == job.profile.pairs.map(withoutNames) else { return nil }
-        return profile
+    }
+
+    private static func matchingRetryProfile(_ current: Profile, for job: Job) -> Profile? {
+        guard retryPairs(current, for: job) == retryPairs(job.profile, for: job) else { return nil }
+        return scopedRetryProfile(current, for: job)
     }
 
     static func lastDueDate(_ schedule: Schedule, now: Date) -> Date {
@@ -360,6 +425,9 @@ public enum RunStore {
 
     static func execute(_ input: Job, lock: FileLock) throws -> Bool {
         var job = input
+        let snapshotURL = try jobURL(job.report.id)
+        try JSON.write(job, to: snapshotURL)
+        defer { JSON.remove(snapshotURL) }
         let control = control(for: job)
         let unattended = job.report.trigger != .manual
         let deadline = unattended ? job.profile.schedule.windowHours.map { Date().addingTimeInterval($0 * 3600) } : nil
@@ -429,10 +497,12 @@ public enum RunStore {
             job.report.pairs[index].remainingFiles = nil
             try? JSON.write(job.report, to: activeURL)
             let outcome: PairOutcome
+            var latestProgress = TransferProgress()
             do {
                 outcome = try Engine.run(pair, profile: job.profile, mode: job.mode == .mirror ? .mirror : pair.mode,
                                          approvedDigest: job.approvals[pair.id.uuidString], deadline: deadline,
                                          control: control) { progress in
+                    latestProgress = progress
                     job.report.pairs[index].recordTransferProgress(progress, after: uploadedBeforeAttempt)
                     let state: RunState = progress.paused ? .paused : .running
                     let stateChanged = job.report.state != state
@@ -449,7 +519,7 @@ public enum RunStore {
                 }
             } catch {
                 outcome = PairOutcome(state: .failed, message: error.localizedDescription,
-                                      progress: job.report.pairs[index].progress ?? TransferProgress())
+                                      progress: latestProgress)
             }
             var item = job.report.pairs[index]
             item.state = outcome.state
@@ -515,6 +585,12 @@ public enum RunStore {
                 notifyGoogleLimit = true
             }
             if job.approvals.isEmpty {
+                if let current = try ProfileStore.load(job.profile.id), matchingRetryProfile(current, for: job) == nil {
+                    job.report.backupSettingsChanged = true
+                    job.report.message = "\(limitMessage) A fresh backup is needed because the folder settings changed."
+                    try finish(&job.report)
+                    return false
+                }
                 let retryFile = try retryURL(job.profile.id)
                 if try JSON.read(Job.self, at: retryFile) != nil {
                     job.report.message = "\(limitMessage) A separate retry is already waiting for this backup. Run this selection again after it finishes."

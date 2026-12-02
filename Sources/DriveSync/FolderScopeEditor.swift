@@ -81,7 +81,7 @@ struct FolderScopeEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FolderDialogHeading(title: "Folders to Back Up", detail: source.path,
-                                symbol: "folder.fill", tint: .blue)
+                                symbol: "folder.fill", tone: .mac)
             Divider()
             VStack(alignment: .leading, spacing: 10) {
                 Picker("Folder scope", selection: $selection.mode) {

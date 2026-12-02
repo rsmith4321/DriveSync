@@ -29,7 +29,7 @@ struct ConnectionsView: View {
                     Section {
                         ForEach(model.connections) { connection in
                             HStack(spacing: 12) {
-                                Image(systemName: "icloud.fill").font(.title2).foregroundStyle(.teal)
+                                Image(systemName: "icloud.fill").font(.title2).iconTint(.drive)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(connection.name).fontWeight(.medium)
                                     Text("\(connection.accessDescription) · \(connection.imported ? "imported from rclone" : "signed in") \(connection.addedAt.formatted(date: .abbreviated, time: .omitted))")

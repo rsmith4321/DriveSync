@@ -22,6 +22,7 @@ struct DriveSyncApp: App {
         Window("DriveSync", id: "main") {
             ContentView()
                 .environment(model)
+                .confirmPairSettingsSave(Binding(get: { model.pendingPairSave }, set: { model.pendingPairSave = $0 }))
                 .frame(minWidth: 900, minHeight: 560)
                 .alert("DriveSync", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
                     Button("OK") { model.alert = nil }

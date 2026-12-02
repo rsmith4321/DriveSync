@@ -14,8 +14,8 @@
   <meta property="og:title" content="DriveSync for Mac | Google Drive Folder Backup">
   <meta property="og:description" content="Preview what will change. Update or mirror your Mac folders to Google Drive.">
   <meta property="og:url" content="https://drivesyncapp.com/">
-  <meta property="og:image" content="https://drivesyncapp.com/assets/compare.webp">
-  <meta property="og:image:alt" content="DriveSync Compare preview on macOS">
+  <meta property="og:image" content="https://drivesyncapp.com/assets/folder-activity.webp">
+  <meta property="og:image:alt" content="DriveSync Folder Activity dashboard with Mac and Google Drive folder sizes">
   <meta name="twitter:card" content="summary_large_image">
   <script src="/assets/theme.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
@@ -29,8 +29,8 @@
       "description": "A native Mac app that backs up local folders to Google Drive.",
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "macOS 14 or later on Apple silicon",
-      "softwareVersion": "0.3.1",
-      "downloadUrl": "https://github.com/rsmith4321/DriveSync/releases/download/v0.3.1/DriveSync-0.3.1-Apple-Silicon.zip",
+      "softwareVersion": "0.3.2",
+      "downloadUrl": "https://github.com/rsmith4321/DriveSync/releases/download/v0.3.2/DriveSync-0.3.2-Apple-Silicon.zip",
       "author": {"@type": "Person", "name": "Ryan Smith", "url": "https://www.ryansmithphotography.com/"}
     }
   </script>
@@ -54,7 +54,7 @@
           <span aria-hidden="true" class="theme-moon">☾</span>
           <span aria-hidden="true" class="theme-sun">☀</span>
         </button>
-        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.1/DriveSync-0.3.1-Apple-Silicon.zip">Download</a>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.2/DriveSync-0.3.2-Apple-Silicon.zip">Download</a>
       </div>
     </div>
   </header>
@@ -67,16 +67,16 @@
           <h1>Back up your Mac folders to Google Drive.</h1>
           <p class="lead">See what will change before you upload. Keep extra files in Drive with Update, or use Mirror to keep the Drive backup in step with your Mac.</p>
           <div class="actions">
-            <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.1/DriveSync-0.3.1-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+            <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.2/DriveSync-0.3.2-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
             <a class="button button-secondary" href="/setup/">Setup guide</a>
           </div>
-          <p class="requirements">Apple silicon · macOS 14 or later · Version 0.3.1</p>
+          <p class="requirements">Apple silicon · macOS 14 or later · Version 0.3.2</p>
         </div>
         <figure class="hero-figure">
-          <a class="app-shot" href="/assets/compare.webp" aria-label="Open the larger DriveSync Compare screenshot">
-            <img src="/assets/compare.webp" srcset="/assets/compare-800.webp 800w, /assets/compare.webp 1800w" sizes="(max-width: 46rem) calc(100vw - 2rem), (max-width: 58rem) 43rem, (max-width: 77rem) 50vw, 38rem" alt="DriveSync shows new, changed, and Drive-only files for a sample archive." width="1800" height="995" fetchpriority="high" decoding="async">
+          <a class="app-shot" href="/assets/folder-activity.webp" aria-label="Open the larger DriveSync Folder Activity screenshot">
+            <img src="/assets/folder-activity.webp" srcset="/assets/folder-activity-800.webp 800w, /assets/folder-activity.webp 1800w" sizes="(max-width: 46rem) calc(100vw - 2rem), (max-width: 58rem) 43rem, (max-width: 77rem) 50vw, 38rem" alt="DriveSync Folder Activity shows five recent uploads and the sizes of sample folders on the Mac and in Google Drive." width="1800" height="1178" fetchpriority="high" decoding="async">
           </a>
-          <figcaption>A Compare preview for a sample photo archive.</figcaption>
+          <figcaption>Folder Activity for a sample photo archive.</figcaption>
         </figure>
       </div>
     </section>
@@ -93,12 +93,12 @@
           <article class="card">
             <span class="feature-icon icon-compare" aria-hidden="true">⇄</span>
             <h3>See changes first</h3>
-            <p>Preview files to upload, replace, or archive. Search by path, filter by status, or exclude an item directly from Compare.</p>
+            <p>Preview files to upload, replace, or archive. Exclude individual items in Compare, or use folder-pair checkboxes to skip development caches, Lightroom previews and temporary files.</p>
           </article>
           <article class="card">
             <span class="feature-icon icon-schedule" aria-hidden="true">◷</span>
             <h3>Back up on a schedule</h3>
-            <p>Run a nightly backup with the window closed. Check progress in the menu bar and see what finished in Reports.</p>
+            <p>Run a nightly backup with the window closed. See up to five recently uploaded files in Folder Activity. Choose Refresh Sizes to see how much your folders use on your Mac and in Drive.</p>
           </article>
           <article class="card">
             <span class="feature-icon icon-recover" aria-hidden="true">✓</span>
@@ -178,7 +178,7 @@
         <div class="faq">
           <details>
             <summary>Which Macs can run it?</summary>
-            <p>DriveSync 0.3.1 runs on Apple silicon Macs with macOS 14 or later. Check <strong>Apple menu → About This Mac</strong> for your Mac’s chip and macOS version.</p>
+            <p>DriveSync 0.3.2 runs on Apple silicon Macs with macOS 14 or later. Check <strong>Apple menu → About This Mac</strong> for your Mac’s chip and macOS version.</p>
           </details>
           <details>
             <summary>Why do I need to set up Google API access?</summary>
@@ -211,8 +211,8 @@
           <p>Apple silicon · macOS 14 or later</p>
         </div>
         <div class="actions">
-          <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.1/DriveSync-0.3.1-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
-          <a class="button button-secondary" href="https://github.com/rsmith4321/DriveSync/releases/tag/v0.3.1">Release notes</a>
+          <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.2/DriveSync-0.3.2-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+          <a class="button button-secondary" href="https://github.com/rsmith4321/DriveSync/releases/tag/v0.3.2">Release notes</a>
         </div>
       </div>
     </section>
