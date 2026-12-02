@@ -61,6 +61,7 @@ struct PairEditor: View {
                             .fixedSize(horizontal: false, vertical: true)
                     } icon: {
                         Image(systemName: pair.mode == .mirror ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
+                            .foregroundStyle(pair.mode == .mirror ? Color.orange : .green)
                             .foregroundStyle(pair.mode == .mirror ? .orange : .green)
                     }
                     .font(.callout)
@@ -145,25 +146,28 @@ struct PairEditor: View {
 
     /// The pair at a glance: Mac folder, mode, Drive folder. Also a drop target for a folder.
     private var header: some View {
-        HStack(spacing: 14) {
-            endpoint(IconTile(symbol: pair.source.isEmpty ? "folder.badge.plus" : "folder.fill", tint: .blue, size: 40),
-                     title: pair.source.isEmpty ? "Choose or drop a folder" : URL(fileURLWithPath: pair.source).lastPathComponent,
-                     detail: "On this Mac")
-            VStack(spacing: 2) {
-                Image(systemName: pair.mode.symbol)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(pair.mode == .mirror ? .red : .secondary)
-                Text(pair.mode.label).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(isNew ? "Add Folder Pair" : "Edit Folder Pair").font(.headline)
+            HStack(spacing: 14) {
+                endpoint(IconTile(symbol: pair.source.isEmpty ? "folder.badge.plus" : "folder.fill", tint: .blue, size: 40),
+                         title: pair.source.isEmpty ? "Choose or drop a folder" : URL(fileURLWithPath: pair.source).lastPathComponent,
+                         detail: "On this Mac")
+                VStack(spacing: 2) {
+                    Image(systemName: pair.mode.symbol)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(pair.mode == .mirror ? .red : .secondary)
+                    Text(pair.mode.label).font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(width: 60)
+                endpoint(IconTile(symbol: "icloud.fill", tint: .green, size: 40),
+                         title: pair.destination.isEmpty ? "Choose a Drive folder" : (pair.destination.split(separator: "/").last.map(String.init) ?? pair.destination),
+                         detail: pair.remote.isEmpty ? "Google Drive" : "Google Drive · \(pair.remote)")
             }
-            .frame(width: 60)
-            endpoint(IconTile(symbol: "icloud.fill", tint: .teal, size: 40),
-                     title: pair.destination.isEmpty ? "Choose a Drive folder" : (pair.destination.split(separator: "/").last.map(String.init) ?? pair.destination),
-                     detail: pair.remote.isEmpty ? "Google Drive" : "Google Drive · \(pair.remote)")
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity)
-        .background(dropTargeted ? Color.accentColor.opacity(0.12) : Color.clear)
+        .background(dropTargeted ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor))
         .navigationTitle(isNew ? "Add Folder Pair" : "Edit Folder Pair")
     }
 
@@ -225,10 +229,7 @@ struct DriveBrowser: View {
     let remote: String
     let onChoose: (String) -> Void
 
-    @State private var path: String
-    @State private var folders: [DriveFolder] = []
-    @State private var loading = false
-    @State private var error: String?
+    @State private var listing: DriveFolderListing
     @State private var newFolderName = ""
     @State private var showNewFolder = false
     @State private var selected: String?
@@ -236,21 +237,26 @@ struct DriveBrowser: View {
     init(remote: String, initialPath: String, onChoose: @escaping (String) -> Void) {
         self.remote = remote
         self.onChoose = onChoose
-        _path = State(initialValue: "")
-        _initial = State(initialValue: initialPath)
+        _listing = State(initialValue: DriveFolderListing(initialPath: initialPath))
     }
 
-    @State private var initial: String
+    private var path: String { listing.request.path }
 
     var body: some View {
+        let request = listing.request
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
+            FolderDialogHeading(title: "Choose a Drive Folder", detail: remote,
+                                symbol: "icloud.fill", tint: .green)
+            Divider()
+            HStack(spacing: 8) {
                 Button {
-                    path = parent(path)
+                    open(DriveFolderListing.parent(of: path))
                 } label: {
                     Image(systemName: "chevron.left")
                 }
                 .disabled(path.isEmpty)
+                .accessibilityLabel("Go to parent folder")
+                .help("Go to parent folder")
                 breadcrumbs
                 Spacer()
                 Button {
@@ -258,17 +264,26 @@ struct DriveBrowser: View {
                 } label: {
                     Label("New Folder", systemImage: "folder.badge.plus")
                 }
+                .disabled(!listing.isLoaded)
             }
-            .padding(12)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
             Divider()
             Group {
-                if loading {
+                switch listing.phase {
+                case .loading:
                     ProgressView("Loading \(path.isEmpty ? "My Drive" : path)…").frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let error {
-                    ContentUnavailableView("Can't open this folder", systemImage: "exclamationmark.icloud", description: Text(error))
-                } else if folders.isEmpty {
+                case .failed(let message):
+                    ContentUnavailableView {
+                        Label("Can't open this folder", systemImage: "exclamationmark.icloud")
+                    } description: {
+                        Text(message)
+                    } actions: {
+                        Button("Try Again") { open(path) }
+                    }
+                case .loaded(let folders) where folders.isEmpty:
                     ContentUnavailableView("No folders here", systemImage: "folder", description: Text("Choose this folder, or make a new one."))
-                } else {
+                case .loaded(let folders):
                     List(folders, id: \.path, selection: $selected) { folder in
                         Label {
                             Text(folder.name)
@@ -276,15 +291,18 @@ struct DriveBrowser: View {
                             Image(systemName: "folder.fill").foregroundStyle(.blue)
                         }
                     }
+                    .listStyle(.inset)
+                    .environment(\.defaultMinListRowHeight, 29)
                     .contextMenu(forSelectionType: String.self) { items in
-                        if let item = items.first { Button("Open") { path = item } }
+                        if let item = items.first { Button("Open") { open(item) } }
                     } primaryAction: { items in
-                        if let item = items.first { path = item }
+                        if let item = items.first { open(item) }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
-            HStack {
+            HStack(spacing: 10) {
                 Text("Double-click to open a folder.").font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -293,19 +311,18 @@ struct DriveBrowser: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(choice.isEmpty)
+                .disabled(choice.isEmpty || !listing.isLoaded)
             }
-            .padding(12)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
         }
         .frame(width: 560, height: 460)
-        .task(id: path) { selected = nil; await load() }
-        .onAppear {
-            // Open the current destination's parent if it exists.
-            if !initial.isEmpty { path = parent(initial) }
+        .task(id: request) {
+            await listing.load(request) { path in try await Connections.folders(remote, path: path) }
         }
         .alert("New Folder", isPresented: $showNewFolder) {
             TextField("Name", text: $newFolderName)
-            Button("Create") { Task { await makeFolder() } }
+            Button("Create") { makeFolder(in: request) }
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -313,48 +330,45 @@ struct DriveBrowser: View {
     private var breadcrumbs: some View {
         let parts = path.split(separator: "/").map(String.init)
         return HStack(spacing: 2) {
-            Button("My Drive") { path = "" }.buttonStyle(.link)
+            Button("My Drive") { open("") }.buttonStyle(.link)
             ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                Button(part) { path = parts[0...index].joined(separator: "/") }.buttonStyle(.link)
+                Button(part) { open(parts[0...index].joined(separator: "/")) }.buttonStyle(.link)
             }
         }
         .lineLimit(1)
     }
 
     /// The highlighted folder, or the open one when nothing is highlighted.
-    private var choice: String { selected ?? path }
+    private var choice: String {
+        if let selected, case .loaded(let folders) = listing.phase, folders.contains(where: { $0.path == selected }) {
+            return selected
+        }
+        return path
+    }
 
     private func leaf(_ value: String) -> String {
         value.isEmpty ? "My Drive" : (value.split(separator: "/").last.map(String.init) ?? value)
     }
 
-    private func parent(_ value: String) -> String {
-        value.split(separator: "/").dropLast().joined(separator: "/")
+    private func open(_ path: String) {
+        selected = nil
+        listing.open(path)
     }
 
-    private func load() async {
-        loading = true
-        error = nil
-        do {
-            folders = try await Connections.folders(remote, path: path)
-        } catch {
-            folders = []
-            self.error = error.localizedDescription
-        }
-        loading = false
-    }
-
-    private func makeFolder() async {
+    private func makeFolder(in request: DriveFolderListing.Request) {
         let name = newFolderName.trimmingCharacters(in: .whitespaces)
         newFolderName = ""
-        guard !name.isEmpty else { return }
-        let target = path.isEmpty ? name : path + "/" + name
-        do {
-            try await Connections.makeFolder(remote, path: target)
-            path = target
-        } catch {
-            self.error = error.localizedDescription
+        guard !name.isEmpty, listing.request == request else { return }
+        let target = request.path.isEmpty ? name : request.path + "/" + name
+        Task {
+            do {
+                try await Connections.makeFolder(remote, path: target)
+                guard listing.request == request else { return }
+                open(target)
+            } catch {
+                listing.showFailure(error, for: request)
+            }
         }
     }
 }

@@ -201,6 +201,52 @@ struct OperationsTests {
         }
     }
 
+    @Test func quotaRetryPersistsMeasuredTotalsWithoutCountingPartialWireBytes() throws {
+        try withFixture { fixture in
+            var profile = try fixture.profile()
+            profile.schedule.enabled = true
+            try fixture.save(profile)
+            let initialEngine = try fixture.engine("""
+                printf '%s\n' '{"level":"info","msg":"Copied (new)","object":"Completed.jpg","size":100}' >&2
+                printf '%s\n' '{"stats":{"bytes":500,"totalBytes":1600,"totalTransfers":3,"speed":120,"transferring":[{"name":"Still Uploading.jpg","bytes":150,"size":500}]}}' >&2
+                printf '%s\n' '{"level":"error","msg":"Failed to copy: googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded"}' >&2
+                exit 1
+                """)
+            #expect(try fixture.command(["__nightly", profile.id.uuidString], engine: initialEngine) == 1)
+            let stopped = try fixture.report()
+            #expect(stopped.state == .quota)
+            #expect(stopped.transferSummary.totalBytes == 1_350)
+            #expect(stopped.transferSummary.totalIsPartial)
+            #expect(stopped.transferSummary.uploadedBytes == 100)
+            #expect(stopped.transferSummary.lastRate?.bytesPerSecond == 120)
+            #expect(stopped.transferSummary.lastRate?.measuredAt != nil)
+
+            let retryPath = "retries/\(profile.id.uuidString).json"
+            var retry = try fixture.retry(profile.id)
+            #expect(retry.report.transferSummary == stopped.transferSummary)
+            retry.report.resumeAt = Date().addingTimeInterval(-60)
+            try fixture.write(retry, to: retryPath)
+            let blockedEngine = try fixture.engine("""
+                printf '%s\n' '{"stats":{"bytes":0,"totalBytes":0,"speed":0}}' >&2
+                printf '%s\n' '{"level":"error","msg":"Failed to copy: googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded"}' >&2
+                exit 1
+                """)
+            _ = try fixture.command(["__nightly", profile.id.uuidString], engine: blockedEngine)
+            #expect(try fixture.report().transferSummary == stopped.transferSummary)
+
+            retry = try fixture.retry(profile.id)
+            retry.report.resumeAt = Date().addingTimeInterval(-60)
+            try fixture.write(retry, to: retryPath)
+            #expect(try fixture.command(["__nightly", profile.id.uuidString]) == 0)
+            let finished = try fixture.report()
+            #expect(finished.state == .complete)
+            #expect(finished.transferSummary.totalBytes == 104)
+            #expect(!finished.transferSummary.totalIsPartial)
+            #expect(finished.transferSummary.uploadedBytes == 104)
+            #expect(finished.transferSummary.lastRate == stopped.transferSummary.lastRate)
+        }
+    }
+
     @Test func uploadLimitHasItsOwnRetryDelayAndFollowsNotificationSetting() throws {
         try withFixture { fixture in
             var profile = try fixture.profile()

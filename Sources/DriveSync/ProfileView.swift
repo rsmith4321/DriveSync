@@ -14,24 +14,19 @@ struct ProfileView: View {
     @State private var recoveryPair: FolderPair?
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let live = model.liveReport(for: profile.id) {
-                LiveProgressCard(report: live, compact: true)
-                    .padding([.horizontal, .top], 16)
-            }
-            if profile.pairs.isEmpty {
-                emptyState
+        Group {
+            if let pair = model.comparisonPair(for: profile) {
+                comparisonPage(for: pair)
+                    .navigationTitle("Compare")
+                    .navigationSubtitle(profile.name)
             } else {
-                pairsSection
-                Divider()
-                compareArea
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                backupPage
+                    .navigationTitle(Binding(get: { profile.name }, set: { model.rename(profile, to: $0) }))
+                    .navigationSubtitle(scheduleSummary)
+                    .toolbar { toolbar }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .navigationTitle(Binding(get: { profile.name }, set: { model.rename(profile, to: $0) }))
-        .navigationSubtitle(scheduleSummary)
-        .toolbar { toolbar }
         .onAppear {
             if selectedPair == nil { selectedPair = profile.pairs.first?.id }
         }
@@ -58,6 +53,50 @@ struct ProfileView: View {
             VersionsView(pair: pair)
                 .onDisappear { model.cancelCompare(pair.id) }
         }
+    }
+
+    private var backupPage: some View {
+        VStack(spacing: 0) {
+            HStack {
+                backButton("Back to Backups") { model.openBackups() }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            Divider()
+            if profile.pairs.isEmpty {
+                emptyState
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let live = model.liveReport(for: profile.id) {
+                            LiveProgressCard(report: live, compact: true)
+                                .padding([.horizontal, .top], 16)
+                        } else if let previous = model.lastFinishedReport(for: profile.id) {
+                            LastTransferSummaryCard(report: previous)
+                                .padding([.horizontal, .top], 16)
+                        }
+                        pairsSection
+                        if let pair = selectedFolderPair {
+                            pairActions(for: pair)
+                        }
+                    }
+                    .padding(.bottom, 16)
+                }
+            }
+        }
+    }
+
+    private var selectedFolderPair: FolderPair? {
+        profile.pairs.first { $0.id == selectedPair } ?? profile.pairs.first
+    }
+
+    private func backButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: "chevron.left")
+                .lineLimit(1)
+        }
+        .buttonStyle(.borderless)
     }
 
     private func requestMode(_ mode: SyncMode, for pair: FolderPair) {
@@ -113,12 +152,12 @@ struct ProfileView: View {
             .help(profile.schedule.enabled ? scheduleSummary : "Set up a nightly backup")
 
             Button {
-                model.compareAll(profile)
+                model.openComparison(profile, pairID: selectedPair, compareAll: true)
             } label: {
                 Label("Compare", systemImage: "arrow.left.arrow.right.square")
             }
-            .help("See what would upload, without changing anything")
-            .disabled(profile.pairs.isEmpty || model.isComparing(profile) || model.isRunning)
+            .help("Open the preview for this backup and compare any folder pair without results")
+            .disabled(profile.pairs.isEmpty || (model.isRunning && !profile.pairs.contains { model.compares[$0.id] != nil }))
 
             Button {
                 model.start(profile)
@@ -191,8 +230,11 @@ struct ProfileView: View {
 
     @ViewBuilder
     private func pairMenu(_ pair: FolderPair) -> some View {
-        Button("Compare") { selectedPair = pair.id; model.compare(pair, in: profile) }
-            .disabled(model.isRunning)
+        Button(model.compares[pair.id] == nil ? "Compare" : "View Comparison") {
+            selectedPair = pair.id
+            model.openComparison(profile, pairID: pair.id)
+        }
+        .disabled(model.isRunning && model.compares[pair.id] == nil)
         Button("Back Up This Pair Now") { model.start(profile, onlyPair: pair.id) }
             .disabled(model.isRunning)
         Picker("Mode", selection: Binding(get: { pair.mode }, set: { requestMode($0, for: pair) })) {
@@ -211,63 +253,129 @@ struct ProfileView: View {
         }
     }
 
+    private func pairActions(for pair: FolderPair) -> some View {
+        HStack {
+            Button {
+                model.openComparison(profile, pairID: pair.id)
+            } label: {
+                Label(model.compares[pair.id] == nil ? "Compare Selected Pair" : "View Comparison",
+                      systemImage: "arrow.left.arrow.right.square")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(model.isRunning && model.compares[pair.id] == nil)
+            Button("Edit Pair…") { editingPair = pair }
+            Button("Recover Versions…") { recoveryPair = pair }
+                .disabled(model.isRunning)
+        }
+        .padding(.horizontal, 16)
+    }
+
     // MARK: Compare
 
-    @ViewBuilder
-    private var compareArea: some View {
-        let pair = profile.pairs.first { $0.id == selectedPair } ?? profile.pairs.first
-        if let pair {
-            switch model.compares[pair.id] {
-            case .none:
-                ContentUnavailableView {
-                    Label("Compare “\(pair.displayName)”", systemImage: "arrow.left.arrow.right.square")
-                } description: {
-                    Text("See what's new, changed, the same, and only on Drive before anything uploads.")
-                } actions: {
-                    Button("Compare") { model.compare(pair, in: profile) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.isRunning)
-                }
-            case .running(let progress):
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .controlSize(.large)
-                    Text("Comparing “\(pair.displayName)”…")
-                        .font(.headline)
-                    if let limit = progress.googleDriveLimit, limit.retrying {
-                        Label(limit.description, systemImage: "clock.badge.exclamationmark")
-                            .foregroundStyle(.orange)
+    private func comparisonPage(for pair: FolderPair) -> some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    backButton("Back to \(profile.name)") { model.openProfile(profile.id) }
+                    Spacer()
+                    if profile.pairs.count > 1 {
+                        Button("Compare All Again") { model.compareAll(profile) }
+                            .disabled(model.isRunning || model.isComparing(profile))
                     }
-                    Text("Listed \(Format.count(progress.listed)) items · checked \(Format.count(progress.checks))")
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                    Button("Stop") { model.cancelCompare(pair.id) }
                 }
-            case .failed(let message):
-                ContentUnavailableView {
-                    Label("Compare Didn't Finish", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(message)
-                } actions: {
-                    Button("Try Again") { model.compare(pair, in: profile) }
+                HStack(alignment: .center) {
+                    if profile.pairs.count > 1 {
+                        Picker("Folder Pair", selection: Binding(
+                            get: { pair.id },
+                            set: { next in
+                                selectedPair = next
+                                model.openComparison(profile, pairID: next)
+                            }
+                        )) {
+                            ForEach(profile.pairs) { candidate in
+                                Text(candidate.displayName).tag(candidate.id)
+                            }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                    } else {
+                        Text(pair.displayName)
+                            .font(.headline)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if case .done(let result) = model.compares[pair.id] {
+                        let planned = result.tallies.upload
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Planned Upload")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text("\(Format.bytes(planned.bytes)) · \(Format.count(planned.files)) \(planned.files == 1 ? "file" : "files")")
+                                .font(.title3.weight(.semibold))
+                                .monospacedDigit()
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
                 }
-            case .done(let result):
-                CompareView(pair: pair, result: result,
-                            onMirror: {
-                                if result.removals.isEmpty {
-                                    model.startReviewedMirror(profile, pair: pair, result: result)
-                                } else {
-                                    mirrorReview = MirrorReview(pair: pair, result: result)
-                                }
-                            },
-                            onUpdate: { model.start(profile, onlyPair: pair.id) },
-                            onCompare: { model.compare(pair, in: profile) },
-                            onRecover: { recoveryPair = pair },
-                            onExclude: { model.excludeFromCompare($0, pair: pair, profileID: profile.id) },
-                            running: model.isRunning)
-                    .id(pair.id)
             }
+            .padding(16)
+            Divider()
+            compareArea(for: pair)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func compareArea(for pair: FolderPair) -> some View {
+        switch model.compares[pair.id] {
+        case .none:
+            ContentUnavailableView {
+                Label("Compare “\(pair.displayName)”", systemImage: "arrow.left.arrow.right.square")
+            } description: {
+                Text("See what's new, changed, the same, and only on Drive before anything uploads.")
+            } actions: {
+                Button("Compare") { model.compare(pair, in: profile) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.isRunning)
+            }
+        case .running(let progress):
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Comparing “\(pair.displayName)”…")
+                    .font(.headline)
+                if let limit = progress.googleDriveLimit, limit.retrying {
+                    Label(limit.description, systemImage: "clock.badge.exclamationmark")
+                        .foregroundStyle(.orange)
+                }
+                Text("Listed \(Format.count(progress.listed)) items · checked \(Format.count(progress.checks))")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Button("Stop Comparison") { model.cancelCompare(pair.id) }
+            }
+        case .failed(let message):
+            ContentUnavailableView {
+                Label("Compare Didn't Finish", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("Try Again") { model.compare(pair, in: profile) }
+            }
+        case .done(let result):
+            CompareView(pair: pair, result: result,
+                        onMirror: {
+                            if result.removals.isEmpty {
+                                model.startReviewedMirror(profile, pair: pair, result: result)
+                            } else {
+                                mirrorReview = MirrorReview(pair: pair, result: result)
+                            }
+                        },
+                        onUpdate: { model.start(profile, onlyPair: pair.id) },
+                        onCompare: { model.compare(pair, in: profile) },
+                        onRecover: { recoveryPair = pair },
+                        onExclude: { model.excludeFromCompare($0, pair: pair, profileID: profile.id) },
+                        running: model.isRunning)
+                .id(pair.id)
         }
     }
 }

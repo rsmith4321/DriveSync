@@ -5,10 +5,16 @@ import SwiftUI
 import UserNotifications
 
 enum SidebarItem: Hashable {
+    case backups
     case profile(UUID)
     case activity
     case reports
     case connections
+}
+
+private struct ComparisonDestination {
+    let profileID: UUID
+    let pairID: UUID
 }
 
 enum CompareState {
@@ -34,16 +40,20 @@ final class AppModel {
     var status: RunReport?
     var history: [RunReport] = []
     var compares: [UUID: CompareState] = [:]
-    var selection: SidebarItem?
+    var selection: SidebarItem? = .backups {
+        didSet {
+            if selection != oldValue { comparisonDestination = nil }
+        }
+    }
     var alert: String?
     var confirmDelete: Profile?
 
+    private var comparisonDestination: ComparisonDestination?
     @ObservationIgnored private var compareCancels: [UUID: CancelBox] = [:]
     @ObservationIgnored private var timer: Timer?
 
     init() {
         reload()
-        if let first = profiles.first { selection = .profile(first.id) } else { selection = .connections }
         refreshStatus()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshStatus() }
@@ -65,6 +75,9 @@ final class AppModel {
                 cancelCompare(pair.id)
             }
             profiles = updatedProfiles
+            if case .profile(let id) = selection, !updatedProfiles.contains(where: { $0.id == id }) {
+                openBackups()
+            }
             connections = try Connections.all()
         } catch {
             alert = error.localizedDescription
@@ -93,6 +106,43 @@ final class AppModel {
         return status
     }
 
+    func lastFinishedReport(for profileID: UUID) -> RunReport? {
+        (history + [status].compactMap { $0 })
+            .filter { $0.profileID == profileID && !$0.state.isActive && $0.finishedAt != nil }
+            .max { ($0.finishedAt ?? $0.startedAt) < ($1.finishedAt ?? $1.startedAt) }
+    }
+
+    // MARK: Backup navigation
+
+    func openBackups() {
+        comparisonDestination = nil
+        selection = .backups
+    }
+
+    func openProfile(_ id: UUID) {
+        comparisonDestination = nil
+        selection = .profile(id)
+    }
+
+    func comparisonPair(for profile: Profile) -> FolderPair? {
+        guard let destination = comparisonDestination, destination.profileID == profile.id else { return nil }
+        return profile.pairs.first { $0.id == destination.pairID } ?? profile.pairs.first
+    }
+
+    func openComparison(_ profile: Profile, pairID: UUID? = nil, compareAll: Bool = false) {
+        guard var pair = profile.pairs.first(where: { $0.id == pairID }) ?? profile.pairs.first else { return }
+        if compareAll, isRunning, compares[pair.id] == nil,
+           let cached = profile.pairs.first(where: { compares[$0.id] != nil }) {
+            pair = cached
+        }
+        selection = .profile(profile.id)
+        comparisonDestination = ComparisonDestination(profileID: profile.id, pairID: pair.id)
+        let pairs = compareAll ? profile.pairs : [pair]
+        for candidate in pairs where compares[candidate.id] == nil {
+            compare(candidate, in: profile)
+        }
+    }
+
     @discardableResult
     func save(_ profile: Profile) -> Bool {
         do {
@@ -119,14 +169,13 @@ final class AppModel {
         var n = 2
         while profiles.contains(where: { $0.name == name }) { name = "New Backup \(n)"; n += 1 }
         let profile = Profile(name: name)
-        if save(profile) { selection = .profile(profile.id) }
+        if save(profile) { openProfile(profile.id) }
     }
 
     func delete(_ profile: Profile) {
         do {
             try ProfileStore.delete(profile.id)
             reload()
-            selection = profiles.first.map { .profile($0.id) } ?? .connections
         } catch {
             alert = error.localizedDescription
         }
@@ -137,6 +186,7 @@ final class AppModel {
     func start(_ profile: Profile, mode: SyncMode = .update, onlyPair: UUID? = nil, approvals: [UUID: String] = [:]) {
         do {
             try RunStore.start(profile, mode: mode, onlyPair: onlyPair, approvals: approvals)
+            if comparisonDestination?.profileID == profile.id { openProfile(profile.id) }
             refreshStatus()
         } catch {
             alert = error.localizedDescription

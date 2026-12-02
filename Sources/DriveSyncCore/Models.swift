@@ -209,6 +209,9 @@ public struct TransferProgress: Codable, Hashable, Sendable {
     public var paused: Bool = false
     public var pauseReason: String?
     public var googleDriveLimit: GoogleDriveLimit?
+    var confirmedUploads: ConfirmedUploads?
+    var discoveredUploadBytes: Int64?
+    var lastRate: TransferRate?
 
     public init() {}
 
@@ -229,6 +232,13 @@ public struct TransferProgress: Codable, Hashable, Sendable {
         if let limit = googleDriveLimit {
             next.googleDriveLimit = other.googleDriveLimit.map { limit.merging($0) } ?? limit
         }
+        if let confirmedUploads {
+            next.confirmedUploads = confirmedUploads.adding(other.confirmedUploads ?? ConfirmedUploads())
+        }
+        if let discoveredUploadBytes {
+            next.discoveredUploadBytes = discoveredUploadBytes + (other.discoveredUploadBytes ?? 0)
+        }
+        if next.lastRate == nil { next.lastRate = lastRate }
         return next
     }
 }
@@ -272,6 +282,9 @@ public struct PairReport: Codable, Hashable, Identifiable, Sendable {
     /// What a dry run found still waiting after an incomplete run.
     public var remainingFiles: Int64?
     public var remainingBytes: Int64?
+    var discoveredUploadTotalBytes: Int64?
+    var uploadSizesIncomplete: Bool?
+    var lastTransferRate: TransferRate?
 }
 
 public struct RunReport: Codable, Hashable, Identifiable, Sendable {

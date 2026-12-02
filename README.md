@@ -6,12 +6,14 @@ with the app closed. Uploads use [rclone](https://rclone.org), which ships insid
 
 ## Install
 
-Download **DriveSync-0.3.0-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
+Download **DriveSync-0.3.1-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
 **DriveSync.app** to Applications, and open it. Both DriveSync and its sync engine run natively
 on Apple silicon without Rosetta.
 [DriveSync website](https://drivesyncapp.com/) · [Download DriveSync](https://github.com/rsmith4321/DriveSync/releases/latest)
 
 ## Back up
+
+Open **Backups**, then select a backup. **Compare** opens in the same window. Use **Back to** the backup to return to its settings and **Back to Backups** to see every backup. The transfer summary shows this run’s discovered upload total, completed upload sizes, and most recent transfer rate. It stays visible while the run waits for Google Drive, and Reports keeps the figures afterward.
 
 - **Folders to Back Up** lets you choose a source once. Select **Whole Folder**, expand any branch, and uncheck the folders to skip. New folders are included automatically unless they fall under an exclusion. Existing pairs using **Only Selected Subfolders** keep their saved selection.
 - **Compare** previews changes in a folder tree. Search the displayed paths or filter by status. Update identifies newer Drive copies separately. Unchanged files are counted per folder. Select checksum comparison in the pair settings when you need to detect changes with the same size and modification time.

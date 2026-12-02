@@ -8,9 +8,12 @@ struct ContentView: View {
         @Bindable var model = model
         NavigationSplitView {
             List(selection: $model.selection) {
-                Section("Backups") {
+                Section {
+                    Label("Backups", systemImage: "rectangle.grid.1x2")
+                        .tag(SidebarItem.backups)
                     ForEach(model.profiles) { profile in
                         ProfileSidebarRow(profile: profile)
+                            .padding(.leading, 8)
                             .tag(SidebarItem.profile(profile.id))
                             .contextMenu {
                                 Button("Delete Backup…", role: .destructive) { model.confirmDelete = profile }
@@ -47,17 +50,19 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
         } detail: {
             switch model.selection {
+            case .backups, .none:
+                BackupsOverview()
             case .profile(let id):
                 if let profile = model.profile(id) {
                     ProfileView(profile: profile).id(id)
                 } else {
-                    ContentUnavailableView("Choose a Backup", systemImage: "externaldrive.badge.icloud")
+                    BackupsOverview()
                 }
             case .activity:
                 ActivityView()
             case .reports:
                 ReportsView()
-            case .connections, .none:
+            case .connections:
                 ConnectionsView()
             }
         }
@@ -69,6 +74,73 @@ struct ContentView: View {
         } message: {
             Text("This removes the backup's settings and schedule. Nothing is deleted from your Mac or Google Drive.")
         }
+    }
+}
+
+private struct BackupsOverview: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Group {
+            if model.profiles.isEmpty {
+                ContentUnavailableView {
+                    Label("Create a Backup", systemImage: "externaldrive.badge.icloud")
+                } description: {
+                    Text("Choose folders on this Mac and where to back them up in Google Drive.")
+                } actions: {
+                    Button("New Backup") { model.newProfile() }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    if let current = model.status, let live = model.liveReport(for: current.profileID) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(live.profileName).font(.headline)
+                                Text(live.state.label).font(.callout).foregroundStyle(.secondary)
+                                Spacer()
+                                if model.profile(live.profileID) != nil {
+                                    Button("Open Backup") { model.openProfile(live.profileID) }
+                                }
+                            }
+                            TransferSummaryView(report: live)
+                        }
+                        .padding(14)
+                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+                        .padding([.horizontal, .top], 16)
+                    }
+                    backupList
+                }
+            }
+        }
+        .navigationTitle("Backups")
+    }
+
+    private var backupList: some View {
+        List {
+            ForEach(model.profiles) { profile in
+                Button {
+                    model.openProfile(profile.id)
+                } label: {
+                    HStack {
+                        ProfileSidebarRow(profile: profile)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens this backup")
+                .contextMenu {
+                    Button("Delete Backup…", role: .destructive) { model.confirmDelete = profile }
+                }
+            }
+        }
+        .listStyle(.inset)
     }
 }
 

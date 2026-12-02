@@ -50,12 +50,11 @@ struct ReportDetail: View {
                 }
             }
 
-            HStack(spacing: 24) {
-                figure("Uploaded", uploadedFileCount(report.uploadedFiles))
-                figure("Size", Format.bytes(report.uploadedBytes))
-                if let left = report.remainingBytes {
-                    figure("Left to upload", left == 0 ? "Nothing" : "\(Format.count(report.remainingFiles ?? 0)) files · \(Format.bytes(left))")
-                    if left > 0, let days = Format.daysLeft(remainingBytes: left, speed: 0), days >= 1 {
+            TransferSummaryView(report: report)
+            if let left = report.remainingBytes, left > 0 {
+                HStack(spacing: 24) {
+                    figure("Left to upload", uploadedFileSummary(report.remainingFiles ?? 0, bytes: left))
+                    if let days = Format.daysLeft(remainingBytes: left, speed: 0), days >= 1 {
                         figure("At 750 GB/day", "about \(Int(days.rounded(.up))) days")
                             .help("This estimate assumes the full Google Workspace daily upload allowance is available. Uploads and copies from other apps can extend it.")
                     }

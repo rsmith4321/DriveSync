@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+- Open a backup from the new Backups overview. Compare opens in the main window with a Back button that keeps the comparison available.
+- The transfer summary shows the upload volume discovered so far, the size of completed uploads, and the last recorded transfer rate, including while waiting for Google Drive. Older reports identify unavailable measurements.
+- The Drive destination picker, folder selection and schedule sheets have clearer headers and more space between controls. The website now uses Drive-inspired colors in light and dark modes.
+
+- The Drive folder picker opens existing destinations at their parent folder. Navigating quickly or going back keeps the current folder visible when an older request finishes. A failed listing can be retried in place.
+
 ## 0.3.0
 
 - Select a whole source folder and uncheck individual folders at any depth. Newly added folders and files are included automatically outside excluded branches.

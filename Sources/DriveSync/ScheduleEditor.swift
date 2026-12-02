@@ -19,6 +19,9 @@ struct ScheduleEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            FolderDialogHeading(title: "Backup Schedule", detail: profile.name,
+                                symbol: "clock.fill", tint: .indigo)
+            Divider()
             Form {
                 Section {
                     Toggle("Back up every night", isOn: $schedule.enabled)

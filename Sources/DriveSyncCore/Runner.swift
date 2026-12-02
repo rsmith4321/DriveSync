@@ -422,19 +422,18 @@ public enum RunStore {
                 job.report.message = "The time limit was reached before every folder pair finished."
                 break
             }
+            let uploadedBeforeAttempt = job.report.pairs[index].beginTransferAttempt()
             job.report.pairs[index].state = .running
             job.report.pairs[index].message = nil
             job.report.pairs[index].remainingBytes = nil
             job.report.pairs[index].remainingFiles = nil
             try? JSON.write(job.report, to: activeURL)
-            let baseFiles = job.report.pairs[index].uploadedFiles
-            let baseBytes = job.report.pairs[index].uploadedBytes
             let outcome: PairOutcome
             do {
                 outcome = try Engine.run(pair, profile: job.profile, mode: job.mode == .mirror ? .mirror : pair.mode,
                                          approvedDigest: job.approvals[pair.id.uuidString], deadline: deadline,
                                          control: control) { progress in
-                    job.report.pairs[index].progress = progress
+                    job.report.pairs[index].recordTransferProgress(progress, after: uploadedBeforeAttempt)
                     let state: RunState = progress.paused ? .paused : .running
                     let stateChanged = job.report.state != state
                     let previousLimit = job.report.googleDriveLimit
@@ -449,14 +448,13 @@ public enum RunStore {
                     }
                 }
             } catch {
-                outcome = PairOutcome(state: .failed, message: error.localizedDescription, progress: TransferProgress())
+                outcome = PairOutcome(state: .failed, message: error.localizedDescription,
+                                      progress: job.report.pairs[index].progress ?? TransferProgress())
             }
             var item = job.report.pairs[index]
             item.state = outcome.state
             item.message = outcome.message
-            item.progress = outcome.progress
-            item.uploadedFiles = baseFiles + outcome.uploadedFiles
-            item.uploadedBytes = baseBytes + outcome.uploadedBytes
+            item.recordTransferProgress(outcome.progress, after: uploadedBeforeAttempt)
             item.removedFiles += outcome.removedFiles
             item.errors = Array((item.errors + outcome.errors).suffix(50))
             recordGoogleLimit(outcome.progress.googleDriveLimit, in: &job.report)

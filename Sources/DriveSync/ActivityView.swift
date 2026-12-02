@@ -41,16 +41,16 @@ struct LiveProgressCard: View {
                 Spacer()
                 controls
             }
+            TransferSummaryView(report: report)
             if report.state == .quota || progress.googleDriveLimit?.retrying == true {
                 GoogleLimitNotice(report: report)
             }
             if report.state != .quota {
                 ProgressView(value: progress.fraction ?? 0)
                     .progressViewStyle(.linear)
+                    .accessibilityLabel("Current folder transfer progress")
                 HStack(spacing: 18) {
-                    stat("Uploaded", "\(Format.bytes(progress.bytes)) of \(Format.bytes(progress.totalBytes))")
                     stat("Files", "\(Format.count(progress.transfers)) of \(Format.count(progress.totalTransfers))")
-                    stat("Speed", progress.paused ? "—" : Format.speed(progress.speed))
                     stat("Time left", eta(progress))
                     if let days = daysLeft(progress), days >= 1 {
                         stat("Estimated days", "about \(Int(days.rounded(.up))) days")
@@ -135,6 +135,60 @@ struct LiveProgressCard: View {
             }
         }
         .controlSize(compact ? .small : .regular)
+    }
+}
+
+struct LastTransferSummaryCard: View {
+    let report: RunReport
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Last backup · \(report.startedAt.formatted(date: .abbreviated, time: .shortened))")
+                .font(.headline)
+            TransferSummaryView(report: report)
+        }
+        .padding(14)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+struct TransferSummaryView: View {
+    let report: RunReport
+
+    var body: some View {
+        let summary = report.transferSummary
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 16)],
+                  alignment: .leading, spacing: 12) {
+            metric("Total to upload", symbol: "tray.full", tint: .blue,
+                   value: summary.totalBytes.map(bytes) ?? "Unknown",
+                   note: summary.totalIsPartial ? "Discovered so far" : "This backup")
+            metric("Uploaded to Drive", symbol: "checkmark.icloud", tint: .green,
+                   value: summary.uploadedBytesIsPartial && summary.uploadedBytes == 0
+                       ? "Size unavailable" : bytes(summary.uploadedBytes),
+                   note: summary.uploadedBytesIsPartial && summary.uploadedBytes > 0
+                       ? "Known file sizes" : uploadedFileCount(report.uploadedFiles) + " completed")
+            metric("Last transfer rate", symbol: "speedometer", tint: .indigo,
+                   value: summary.lastRate.map { Format.speed($0.bytesPerSecond) } ?? "—",
+                   note: summary.lastRate?.measuredAt?.formatted(date: .abbreviated, time: .shortened)
+                       ?? (summary.lastRate == nil ? "No sample yet" : "Last recorded"))
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func bytes(_ size: Int64) -> String { size == 0 ? "0 B" : Format.bytes(size) }
+
+    private func metric(_ title: String, symbol: String, tint: Color, value: String, note: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true)
+                Text(title).foregroundStyle(.secondary)
+            }
+            .font(.caption.weight(.medium))
+            Text(value).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 

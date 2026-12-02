@@ -80,10 +80,10 @@ struct FolderScopeEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Folders to Back Up").font(.title2.weight(.semibold))
-                Text(source.path).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    .help(source.path)
+            FolderDialogHeading(title: "Folders to Back Up", detail: source.path,
+                                symbol: "folder.fill", tint: .blue)
+            Divider()
+            VStack(alignment: .leading, spacing: 10) {
                 Picker("Folder scope", selection: $selection.mode) {
                     ForEach(FolderScopeSelection.Mode.allCases, id: \.self) { mode in
                         Text(mode.rawValue).tag(mode)
@@ -244,7 +244,7 @@ private struct LocalFolderRow: View {
             Spacer(minLength: 0)
         }
         .padding(.leading, CGFloat(min(depth, 12)) * 16)
-        .frame(minHeight: 24)
+        .frame(minHeight: 28)
         if expanded, selection.mode == .whole {
             LocalFolderBranch(source: source, path: entry.path, depth: depth + 1, listing: listing, selection: $selection)
         }

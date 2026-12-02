@@ -394,15 +394,18 @@ public enum Engine {
     private static func step(_ args: [String], env: [String: String], pair: FolderPair,
                              deadline: Date?, allowOverrun: Bool = false,
                              control: @escaping () -> RunControl, progress: @escaping (TransferProgress) -> Void) throws -> PairOutcome {
-        var log = LogReader()
+        var log = LogReader(measuresTransfers: true)
         let result = try Rclone.stream(args, environment: env, control: control, onPauseChange: { reason in
             log.progress.paused = reason != nil
             log.progress.pauseReason = reason
             progress(log.progress)
         }, onRecord: { record in
             let previousLimit = log.progress.googleDriveLimit
+            let previousCopies = log.progress.confirmedUploads
             log.observe(record)
-            if record["stats"] != nil || log.progress.googleDriveLimit != previousLimit { progress(log.progress) }
+            if record["stats"] != nil || log.progress.googleDriveLimit != previousLimit || log.progress.confirmedUploads != previousCopies {
+                progress(log.progress)
+            }
         }, deadline: deadline, allowOverrun: allowOverrun, stillValid: { try SourceCheck.verify(pair) })
         log.finish()
         var outcome = PairOutcome(state: .complete, progress: log.progress, uploadedFiles: log.copiedFiles,
@@ -534,14 +537,20 @@ final class TreeBuilder {
 
 /// Turns rclone's JSON log records into progress, counts and plain-language errors.
 struct LogReader {
+    private let measuresTransfers: Bool
     var progress = TransferProgress()
     var endedRateLimited = false
     var durationLimit = false
     var diagnostic: String?
     var errors: [String] = []
-    var copiedFiles: Int64 = 0
-    var copiedBytes: Int64 = 0
+    private var copies = ConfirmedUploads()
+    var copiedFiles: Int64 { copies.files }
+    var copiedBytes: Int64 { copies.bytes }
     var deletedFiles: Int64 = 0
+
+    init(measuresTransfers: Bool = false) {
+        self.measuresTransfers = measuresTransfers
+    }
 
     /// Used by read-only Drive commands that capture stderr rather than stream progress.
     static func googleLimitMessage(in stderr: Data) -> String? {
@@ -560,6 +569,10 @@ struct LogReader {
             progress.paused = previous.paused
             progress.pauseReason = previous.pauseReason
             progress.googleDriveLimit = previous.googleDriveLimit
+            progress.confirmedUploads = previous.confirmedUploads
+            progress.discoveredUploadBytes = previous.discoveredUploadBytes
+            progress.lastRate = previous.lastRate
+            if measuresTransfers { measure(stats, after: previous, at: now) }
             if progress.bytes > previous.bytes || progress.checks > previous.checks || progress.transfers > previous.transfers {
                 progress.googleDriveLimit?.retrying = false
             }
@@ -569,8 +582,13 @@ struct LogReader {
         let level = (record["level"] as? String) ?? ""
         let object = record["object"] as? String
         if level == "info", object != nil, lower.hasPrefix("copied (") {
-            copiedFiles += 1
-            copiedBytes += (record["size"] as? NSNumber)?.int64Value ?? 0
+            copies.files += 1
+            if let size = (record["size"] as? NSNumber)?.int64Value, size >= 0 {
+                copies.bytes += size
+            } else {
+                copies.sizesIncomplete = true
+            }
+            if measuresTransfers { progress.confirmedUploads = copies }
         }
         if level == "info", object != nil, lower == "moved into backup dir" || lower == "deleted" {
             deletedFiles += 1
@@ -607,6 +625,24 @@ struct LogReader {
 
     mutating func finish() {
         progress.googleDriveLimit?.retrying = false
+    }
+
+    private mutating func measure(_ stats: [String: Any], after previous: TransferProgress, at now: Date) {
+        if !progress.paused, progress.bytes > previous.bytes, progress.speed.isFinite, progress.speed > 0 {
+            progress.lastRate = TransferRate(bytesPerSecond: progress.speed, measuredAt: now)
+        }
+        guard progress.totalBytes > 0 || progress.totalTransfers > 0 else { return }
+
+        // rclone's total includes all wire bytes sent, including retry traffic.
+        // Subtract those bytes, then restore active bytes already sent and
+        // the full size of confirmed copies. The remainder already includes
+        // the bytes still owed for every active transfer.
+        let activeBytesSent = (stats["transferring"] as? [[String: Any]] ?? []).reduce(Int64(0)) { sum, item in
+            sum + max(0, (item["bytes"] as? NSNumber)?.int64Value ?? 0)
+        }
+        let pending = max(0, progress.totalBytes - progress.bytes)
+        let discovered = copiedBytes + activeBytesSent + pending
+        progress.discoveredUploadBytes = max(previous.discoveredUploadBytes ?? 0, discovered)
     }
 
     private static func rateLimitKind(_ lower: String) -> GoogleDriveLimit.Kind? {
