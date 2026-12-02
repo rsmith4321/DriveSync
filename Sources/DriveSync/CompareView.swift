@@ -268,10 +268,17 @@ struct CompareView: View {
         nodes.compactMap { node -> CompareNode? in
             let pathMatches = search.isEmpty || node.path.localizedStandardContains(search)
             if let status = node.status {
-                return pathMatches && (selectedStatus.map { $0 == status } ?? (status != .same)) ? node : nil
+                guard pathMatches else { return nil }
+                if let filter = selectedStatus { return status == filter ? node : nil }
+                return status == .same ? nil : node
             }
             let kept = filtered(node.children ?? [], search: search)
-            let tallyMatches = selectedStatus.map { node.tallies[$0].files > 0 } ?? node.tallies.hasDifferences
+            let tallyMatches: Bool
+            if let filter = selectedStatus {
+                tallyMatches = node.tallies[filter].files > 0
+            } else {
+                tallyMatches = node.tallies.hasDifferences
+            }
             guard !kept.isEmpty || (pathMatches && tallyMatches) else { return nil }
             var copy = node
             copy.children = kept.isEmpty ? nil : kept
