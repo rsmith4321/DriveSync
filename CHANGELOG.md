@@ -2,6 +2,7 @@
 
 ## 0.3.2
 
+- Opening DriveSync again brings its existing window forward and keeps a single menu bar icon. Uploads and scheduled retries run independently of the window.
 - The main window shows top-level Mac folders alongside their Drive destinations, current transfer activity, and the five most recent confirmed uploads. Refresh Sizes measures each side using the backup’s filters and keeps the dated totals for later.
 - Folder pairs have optional exclusions for development caches, Lightroom previews (including Smart Previews) and Camera Raw cache, and temporary files. Compare, backups and folder sizes share the rules. Mirror preserves excluded copies on Drive.
 - DriveSync warns before saving a folder change that affects a running backup or a waiting retry. The notice explains how to restart with the updated selection and how matching files already on Drive are skipped. Update backups can be restarted from the notice when the previous run is no longer active.

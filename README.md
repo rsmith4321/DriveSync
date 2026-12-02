@@ -30,7 +30,7 @@ Open **Backups**, then select a backup. **Compare** opens in the same window. Us
   pause on battery or when the Mac is hot. It also runs after a night the Mac slept through.
 - **Google Drive limits** appear in Activity, the menu bar and reports. DriveSync distinguishes short-term request throttling from an upload-limit response. Google documents a 750 GB daily upload and copy limit per Workspace user across My Drive and shared drives. Your next retry is when DriveSync will try again. Google’s error does not supply your account-wide byte count or a reset time. [Google Drive quotas](https://developers.google.com/workspace/drive/api/guides/quotas) Reviewed Mirror jobs ask for a fresh review when the limit clears.
 - **Reports** for every run (kept 90 days): what uploaded, errors in plain words, and what is left.
-- **Menu bar** progress, pause, resume and stop. Closing the window or quitting doesn't stop an upload.
+- **Menu bar** progress, pause, resume and stop. Opening DriveSync again brings the existing window forward. Closing the window or quitting doesn't stop an upload.
 - **Command line** for scripts, e.g. to run after another backup job:
   `drivesync run --profile "Photo Archive"` (install it from Settings), and
   `drivesync mode --profile "Photo Archive" mirror` to switch modes. When adding a pair, repeat `--exclude-folder "relative/path"` for each folder to skip.

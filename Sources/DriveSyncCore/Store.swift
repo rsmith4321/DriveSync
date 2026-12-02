@@ -104,7 +104,10 @@ public final class FileLock {
 
     /// Returns nil when another process holds the lock.
     public static func tryAcquire(_ name: String) throws -> FileLock? {
-        let url = try Paths.directory("runtime").appendingPathComponent(name)
+        try tryAcquire(at: Paths.directory("runtime").appendingPathComponent(name))
+    }
+
+    public static func tryAcquire(at url: URL) throws -> FileLock? {
         let fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw fail("DriveSync could not open its lock file.") }
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {

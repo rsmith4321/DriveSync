@@ -5,6 +5,10 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        !DesktopInstance.shared.reopen()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // `swift run` builds aren't bundled; make them behave like a normal app.
         if Bundle.main.bundleURL.pathExtension != "app" {
@@ -20,7 +24,7 @@ struct DriveSyncApp: App {
 
     var body: some Scene {
         Window("DriveSync", id: "main") {
-            ContentView()
+            DesktopMainWindow()
                 .environment(model)
                 .confirmPairSettingsSave(Binding(get: { model.pendingPairSave }, set: { model.pendingPairSave = $0 }))
                 .frame(minWidth: 900, minHeight: 560)
@@ -59,5 +63,14 @@ struct DriveSyncApp: App {
         case .failed: "exclamationmark.icloud"
         default: "icloud"
         }
+    }
+}
+
+private struct DesktopMainWindow: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        ContentView()
+            .onAppear { DesktopInstance.shared.attachMainWindow(openWindow) }
     }
 }
