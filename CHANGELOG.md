@@ -9,5 +9,7 @@
 - Mirror keeps custom filters inside the selected subfolders. Preview-based Mirror verifies the reviewed removal list even when the preview found zero removals. Backup profiles using the same connection must have separate Drive destinations.
 - Mirror archives reviewed files individually and preserves their enclosing folders, including folders with skipped Google Drive shortcuts.
 - Improved pause, cancellation, time windows, quota retries and recovery after a worker exits. The CLI distinguishes profile names from mode arguments.
+- Time spent paused before copying counts toward the run window. Turning off a nightly schedule preserves an already queued Google retry, which can be cancelled separately.
+- Overlap checks recognize different connection names for the same Drive root. Runs wait for separate destinations to be verified when overlapping paths have unknown identities.
 - Connections includes Google Cloud setup instructions and accepts a downloaded Desktop OAuth client JSON file. New connections can use limited access for a fresh backup folder.
 - Activity, the menu bar and run history show Google Drive throttling, upload-limit responses and retry timing. A background backup can send a limit notification.

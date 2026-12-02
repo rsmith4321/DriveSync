@@ -20,6 +20,7 @@ on Apple silicon without Rosetta.
     folder into `_Replaced` too, so nothing is deleted outright. It runs on its own (nightly, Back Up
     Now, command line) as long as a run removes 1,000 files or fewer; above that, review the proposed removals in Compare. The empty-source guard and a hard cap of 10,000 removals protect the archive. Mirror preserves destination-only empty directories.
 - **Recover Versions** opens from Compare or a folder pair’s menu. Browse overwritten or removed files and restore a copy to a new filename on the Mac. Each run stores its versions in a separate folder under `_Replaced/Versions` beside the destination. Existing daily archives also appear.
+- **Multiple backups** need separate destination folders. Reuse one connection for folders on the same Drive. DriveSync checks for overlapping paths across profiles and can recognize two connections to the same Drive. Imported connections rooted at different subfolders can give the same physical folder different paths.
 - **Nightly schedule** (a launchd agent), with a time limit or "run until done", keep-awake, and
   pause on battery or when the Mac is hot. It also runs after a night the Mac slept through.
 - **Google Drive limits** appear in Activity, the menu bar and reports. DriveSync distinguishes request throttling from an upload-limit response and shows the next retry time. Reviewed Mirror jobs ask for a fresh review when the limit clears.

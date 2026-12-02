@@ -109,7 +109,7 @@ public enum RunStore {
             throw fail("A backup is already running.")
         }
         defer { _ = lock }
-        try ProfileStore.validateDestinations(profile)
+        try ProfileStore.validateDestinations(profile, resolvingUnknown: false)
         var profile = profile
         if let onlyPair { profile.pairs.removeAll { $0.id != onlyPair } }
         var job = try makeJob(profile, mode: mode, trigger: .manual, approvals: approvals)
@@ -276,6 +276,39 @@ public enum RunStore {
         guard let claimed else { return false }
         if claimed.report.state == .running { _ = try execute(claimed, lock: lock) }
         return true
+    }
+
+    /// Turning off recurring backups leaves an existing continuation intact.
+    /// The detached retry takes over the removed launch agent's wake-up.
+    static func handOffWaitingRetry(_ profileID: UUID) {
+        do {
+            try withControlLock {
+                let url = try retryURL(profileID)
+                guard let job = try JSON.read(Job.self, at: url) else { return }
+                do {
+                    try Spawn.detached(["__retry", profileID.uuidString])
+                } catch {
+                    try markRetryForManualRun(job, at: url)
+                }
+            }
+        } catch {
+            NSLog("DriveSync could not update the waiting retry after disabling its schedule.")
+        }
+    }
+
+    /// Called with the control lock held, so a concurrent Cancel cannot be overwritten.
+    private static func markRetryForManualRun(_ job: Job, at url: URL) throws {
+        var report = job.report
+        report.resumeAt = nil
+        let notice = report.googleDriveLimit?.description ?? "Google Drive limited this backup."
+        report.message = "\(notice) DriveSync couldn't start its automatic retry. Run the backup again when the limit clears."
+        if try activeReport()?.id == report.id {
+            try finish(&report)
+        } else {
+            report.finishedAt = Date()
+            try JSON.write(report, to: historyURL(report.id))
+        }
+        JSON.remove(url)
     }
 
     private static func matchingRetryProfile(_ current: Profile, for job: Job) -> Profile? {
@@ -522,11 +555,8 @@ public enum RunStore {
                     try withControlLock {
                         let url = try retryURL(job.profile.id)
                         guard try JSON.read(Job.self, at: url)?.report.id == job.report.id else { return }
-                        job.report.resumeAt = nil
-                        let notice = job.report.googleDriveLimit?.description ?? "Google Drive limited this backup."
-                        job.report.message = "\(notice) DriveSync couldn't start its automatic retry. Run the backup again when the limit clears."
-                        try finish(&job.report)
-                        JSON.remove(url)
+                        try markRetryForManualRun(job, at: url)
+                        if let latest = try activeReport(), latest.id == job.report.id { job.report = latest }
                     }
                 }
             }

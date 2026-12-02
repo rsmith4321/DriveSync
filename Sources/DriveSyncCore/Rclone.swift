@@ -73,18 +73,19 @@ enum Rclone {
         let process = Process()
         let engine = try Paths.rclone()
         let gate = Spawn.protectsEngine ? Pipe() : nil
+        let launcher: [String]
         if let gate {
             // EOF from a lost worker must stop the launcher before rclone can touch Drive.
             guard fcntl(gate.fileHandleForWriting.fileDescriptor, F_SETFD, FD_CLOEXEC) == 0 else {
                 throw fail("DriveSync couldn't secure the upload process.")
             }
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = ["-c", "IFS= read -r start && [ \"$start\" = start ] || exit 1; exec \"$@\" </dev/null",
-                                 "drivesync-engine", engine.path] + arguments
+            launcher = ["-c", "IFS= read -r start && [ \"$start\" = start ] || exit 1; exec \"$@\" </dev/null",
+                        "drivesync-engine", engine.path]
             process.standardInput = gate
         } else {
             process.executableURL = engine
-            process.arguments = arguments
+            launcher = []
             process.standardInput = FileHandle.nullDevice
         }
         process.environment = baseEnvironment(environment)
@@ -129,6 +130,19 @@ enum Rclone {
         if paused != nil { paused = nil; onPauseChange(nil) }
         try stillValid()
 
+        var invocation = arguments
+        if let deadline {
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { return Streamed(status: -1, cancelled: false, timedOut: true) }
+            if allowOverrun, let limit = invocation.firstIndex(of: "--max-duration") {
+                let duration = invocation.index(after: limit)
+                if duration < invocation.endIndex {
+                    // rclone starts its soft timer at launch. A pre-start pause has already used part of the window.
+                    invocation[duration] = "\(max(1, Int(remaining * 1_000)))ms"
+                }
+            }
+        }
+        process.arguments = launcher + invocation
         try process.run()
         defer { Spawn.untrackEngine(process.processIdentifier) }
         reader.start()

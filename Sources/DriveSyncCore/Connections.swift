@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct DesktopOAuthClient: Sendable {
@@ -28,6 +29,8 @@ public struct Connection: Codable, Hashable, Identifiable, Sendable {
     public var scope: String
     public var addedAt: Date
     public var imported: Bool
+    // A hash of a verified canonical My Drive root ID, independent of OAuth client or token.
+    var driveRootFingerprint: String? = nil
     public var id: String { name }
 
     public var accessDescription: String {
@@ -39,6 +42,12 @@ public struct DriveFolder: Hashable, Identifiable, Sendable {
     public var name: String
     public var path: String
     public var id: String { path }
+}
+
+enum DriveNamespace {
+    case local(URL)
+    case drive(root: String, isWholeDrive: Bool)
+    case unresolved
 }
 
 /// Google Drive connections. The list of names lives in `connections.json`;
@@ -73,16 +82,93 @@ public enum Connections {
     /// Lets tests stand in a local folder for Google Drive (an rclone "alias" remote).
     public static var testRemotes: [String: [String: String]] = [:]
 
+    private static func testSettings(for name: String) -> [String: String]? {
+        ProcessInfo.processInfo.environment["DRIVESYNC_TEST_REMOTE_\(name.uppercased())"]
+            .map { ["type": "alias", "remote": $0] } ?? testRemotes[name]
+    }
+
+    static func localAliasRoot(for name: String) -> URL? {
+        guard let options = testSettings(for: name), options["type"] == "alias",
+              let path = options["remote"], path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+    }
+
     /// Environment variables that define the remote for one rclone run.
     static func environment(for name: String) throws -> [String: String] {
-        // Tests (including the background worker they start) use a local folder in place of Drive.
-        let testFolder = ProcessInfo.processInfo.environment["DRIVESYNC_TEST_REMOTE_\(name.uppercased())"]
-        let settings = try testFolder.map { ["type": "alias", "remote": $0] } ?? testRemotes[name] ?? settings(name)
+        environment(for: name, settings: try testSettings(for: name) ?? settings(name))
+    }
+
+    private static func environment(for name: String, settings: [String: String]) -> [String: String] {
         var env: [String: String] = [:]
         for (key, value) in settings {
             env["RCLONE_CONFIG_\(name.uppercased())_\(key.uppercased())"] = value
         }
         return env
+    }
+
+    private static func driveRootFingerprint(_ id: String) -> String? {
+        guard (1...512).contains(id.count), id.lowercased() != "root",
+              id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }) else { return nil }
+        return SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The pinned Drive backend logs the API's canonical root ID when an unscoped remote is opened.
+    /// Its fallback "root" is only a per-account alias and cannot identify a Drive.
+    static func rootFingerprint(in stderr: Data) -> String? {
+        let prefix = "'root_folder_id = "
+        let suffix = "' - save this in the config to speed up startup"
+        for line in stderr.split(separator: 0x0A) {
+            guard let record = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  record["level"] as? String == "debug",
+                  let source = record["source"] as? String, source.hasPrefix("drive/drive.go:"),
+                  let message = record["msg"] as? String, message.hasPrefix(prefix), message.hasSuffix(suffix) else { continue }
+            let id = String(message.dropFirst(prefix.count).dropLast(suffix.count))
+            return driveRootFingerprint(id)
+        }
+        return nil
+    }
+
+    static func namespace(for name: String, resolvingUnknown: Bool) -> DriveNamespace {
+        if let root = localAliasRoot(for: name) { return .local(root) }
+        let test = testSettings(for: name)
+        let connection = test == nil ? (try? all().first { $0.name == name }) ?? nil : nil
+        if let stored = connection?.driveRootFingerprint { return .drive(root: stored, isWholeDrive: true) }
+        guard test != nil || connection != nil,
+              var options = test ?? (try? settings(name)), options["type"] == "drive" else { return .unresolved }
+        if let root = options["root_folder_id"], !root.isEmpty {
+            if let fingerprint = driveRootFingerprint(root) {
+                return .drive(root: fingerprint, isWholeDrive: root == options["team_drive"])
+            }
+            guard root == "root", options["team_drive"]?.isEmpty != false else { return .unresolved }
+            options.removeValue(forKey: "root_folder_id")
+        }
+        if let team = options["team_drive"], let fingerprint = driveRootFingerprint(team) {
+            return .drive(root: fingerprint, isWholeDrive: true)
+        }
+        // Shared With Me is a view that can contain folders from other accounts' namespaces.
+        if let shared = options["shared_with_me"], ["true", "1", "t"].contains(shared.lowercased()) {
+            return .unresolved
+        }
+        guard resolvingUnknown, let fingerprint = resolveRoot(for: name, settings: options) else { return .unresolved }
+        if let connection { try? rememberRoot(fingerprint, for: connection) }
+        return .drive(root: fingerprint, isWholeDrive: true)
+    }
+
+    private static func resolveRoot(for name: String, settings: [String: String]) -> String? {
+        let arguments = ["--config", Rclone.emptyConfig, "--use-json-log", "--log-level", "DEBUG",
+                         "--low-level-retries", "1", "backend", "get", "\(name):"]
+        guard let result = try? Rclone.capture(arguments, environment: environment(for: name, settings: settings), timeout: 5),
+              result.status == 0 else { return nil }
+        return rootFingerprint(in: result.stderr)
+    }
+
+    private static func rememberRoot(_ fingerprint: String, for connection: Connection) throws {
+        let lock = try FileLock.acquire("connections.lock")
+        defer { _ = lock }
+        var current = try all()
+        guard let index = current.firstIndex(where: { $0 == connection }) else { return }
+        current[index].driveRootFingerprint = fingerprint
+        try JSON.write(current, to: listURL)
     }
 
     static func validate(_ settings: [String: String]) throws {

@@ -57,6 +57,39 @@ struct OperationsTests {
         }
     }
 
+    @Test func waitingBeforeCopyUsesPartOfTheSoftTimeLimit() throws {
+        try withFixture { fixture in
+            var profile = try fixture.profile()
+            profile.schedule.windowHours = 6.0 / 3600
+            try fixture.save(profile)
+            let job = try RunStore.makeJob(profile, mode: .update, trigger: .scheduled, approvals: [:])
+            try fixture.write(job, to: "runtime/job-\(job.report.id.uuidString).json")
+            try fixture.write(job.report, to: "runtime/active.json")
+            try fixture.write(["runID": job.report.id.uuidString, "action": "pause"],
+                              to: "runtime/control-\(job.report.id.uuidString).json")
+
+            let shim = try fixture.engine("""
+                while [ "$#" -gt 1 ]; do
+                  if [ "$1" = "--max-duration" ]; then
+                    printf %s "${2%ms}" > "$DRIVESYNC_OPS_MARKER"
+                    exit 0
+                  fi
+                  shift
+                done
+                exit 2
+                """)
+            let worker = try fixture.start(["__worker", job.report.id.uuidString], engine: shim)
+            defer { fixture.stopProcess(worker) }
+            try #require(fixture.wait { try fixture.report().state == .paused })
+            Thread.sleep(forTimeInterval: 1.3)
+            #expect(try fixture.command(["resume"]) == 0)
+            try #require(fixture.wait { !worker.isRunning })
+            let remaining = try #require(fixture.enginePID)
+            #expect(remaining > 0 && remaining < 5_000)
+            #expect(try fixture.report().state == .complete)
+        }
+    }
+
     @Test func stopInMirrorPreflightKeepsCancellationAndPublishesPauseChanges() throws {
         try withFixture { fixture in
             let profile = try fixture.profile(mode: .mirror)
@@ -429,5 +462,43 @@ struct OperationsTests {
             }
             return try predicate()
         }
+    }
+}
+
+extension EngineTests {
+    @Test func disablingNightlyScheduleHandsOffAnAlreadyWaitingRetry() throws {
+        let binary = try builtDriveSyncExecutable()
+        let previousExecutable = ProcessInfo.processInfo.environment["DRIVESYNC_EXECUTABLE"]
+        setenv("DRIVESYNC_EXECUTABLE", binary.path, 1)
+        defer {
+            if let previousExecutable {
+                setenv("DRIVESYNC_EXECUTABLE", previousExecutable, 1)
+            } else {
+                unsetenv("DRIVESYNC_EXECUTABLE")
+            }
+        }
+
+        try write("retry copy", "waiting.txt", in: source)
+        var (profile, _) = try makePair()
+        profile.schedule.enabled = true
+        try JSON.write(profile, to: ProfileStore.url(profile.id))
+        var waiting = try RunStore.makeJob(profile, mode: .update, trigger: .scheduled, approvals: [:])
+        waiting.report.state = .quota
+        waiting.report.resumeAt = Date().addingTimeInterval(-60)
+        try JSON.write(waiting, to: RunStore.retryURL(profile.id))
+
+        profile.schedule.enabled = false
+        _ = try ProfileStore.save(profile)
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline, RunStore.status()?.state != .complete {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        let report = try #require(RunStore.status())
+        #expect(report.id == waiting.report.id)
+        #expect(report.state == .complete)
+        #expect(report.trigger == .retry)
+        #expect(try ProfileStore.load(profile.id)?.schedule.enabled == false)
+        #expect(try !FileManager.default.fileExists(atPath: RunStore.retryURL(profile.id).path))
+        #expect(try String(contentsOf: drive.appendingPathComponent("Archive/Photos/waiting.txt"), encoding: .utf8) == "retry copy")
     }
 }

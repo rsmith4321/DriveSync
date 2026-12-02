@@ -163,26 +163,67 @@ public enum ProfileStore {
     }
 
     /// A saved backup from an older release may overlap another backup. Check each run as well as edits.
-    static func validateDestinations(_ profile: Profile) throws {
+    static func validateDestinations(_ profile: Profile, resolvingUnknown: Bool = true) throws {
         let selectedIDs = Set(profile.pairs.map(\.id))
         var others = try all()
         if let index = others.firstIndex(where: { $0.id == profile.id }) {
             others[index].pairs.removeAll { selectedIDs.contains($0.id) }
         }
-        try validateDestinations(profile, against: others)
+        try validateDestinations(profile, against: others, resolvingUnknown: resolvingUnknown)
     }
 
-    private static func validateDestinations(_ profile: Profile, against others: [Profile]) throws {
+    private static func validateDestinations(_ profile: Profile, against others: [Profile], resolvingUnknown: Bool) throws {
+        func overlaps(_ first: String, _ second: String) -> Bool {
+            let left = first.lowercased(), right = second.lowercased()
+            return left == right || left.hasPrefix(right + "/") || right.hasPrefix(left + "/")
+        }
+
+        var namespaces: [String: DriveNamespace] = [:]
+        func namespace(_ name: String) -> DriveNamespace {
+            if let cached = namespaces[name] { return cached }
+            let resolved = Connections.namespace(for: name, resolvingUnknown: resolvingUnknown)
+            namespaces[name] = resolved
+            return resolved
+        }
+
         var targets = others.flatMap { other in other.pairs.map { (other.name, $0) } }
         for pair in profile.pairs {
-            for (name, existing) in targets where existing.remote.caseInsensitiveCompare(pair.remote) == .orderedSame {
-                let left = existing.destination.lowercased(), right = pair.destination.lowercased()
-                if left == right || left.hasPrefix(right + "/") || right.hasPrefix(left + "/") {
+            for (name, existing) in targets {
+                let pathsOverlap = overlaps(existing.destination, pair.destination)
+                let conflict: Bool
+                if existing.remote.caseInsensitiveCompare(pair.remote) == .orderedSame {
+                    conflict = pathsOverlap
+                } else if let left = Connections.localAliasRoot(for: existing.remote),
+                          let right = Connections.localAliasRoot(for: pair.remote) {
+                    let leftPath = left.appendingPathComponent(existing.destination).resolvingSymlinksInPath().path
+                    let rightPath = right.appendingPathComponent(pair.destination).resolvingSymlinksInPath().path
+                    conflict = overlaps(leftPath, rightPath)
+                } else if pathsOverlap {
+                    switch (namespace(existing.remote), namespace(pair.remote)) {
+                    case (.drive(let left, let leftIsWholeDrive), .drive(let right, let rightIsWholeDrive)):
+                        if left != right, !(leftIsWholeDrive && rightIsWholeDrive), resolvingUnknown {
+                            throw unverifiedOverlap(pair, existing, backupName: name)
+                        }
+                        conflict = left == right
+                    case (.local, .drive), (.drive, .local):
+                        conflict = false
+                    default:
+                        if resolvingUnknown { throw unverifiedOverlap(pair, existing, backupName: name) }
+                        conflict = false
+                    }
+                } else {
+                    conflict = false
+                }
+                if conflict {
                     throw fail("“\(pair.displayName)” overlaps “\(existing.destination)” in backup “\(name)”. Choose separate Drive folders so one backup cannot change the other's files.")
                 }
             }
             targets.append((profile.name, pair))
         }
+    }
+
+    private static func unverifiedOverlap(_ pair: FolderPair, _ existing: FolderPair, backupName: String) -> DriveSyncError {
+        fail("DriveSync couldn't verify that “\(pair.remote):\(pair.destination)” and “\(existing.remote):\(existing.destination)” in “\(backupName)” are separate Drive folders. Use one connection for folders on the same Drive. If these are different Drives, check both connections or choose different folder paths before running this backup.")
     }
 
     /// Validates and saves a profile, then installs or removes its nightly schedule.
@@ -219,7 +260,7 @@ public enum ProfileStore {
             }
             profile.pairs[index] = pair
         }
-        try validateDestinations(profile, against: others)
+        try validateDestinations(profile, against: others, resolvingUnknown: false)
 
         let scheduleChanged = previous?.schedule != profile.schedule
         try JSON.write(profile, to: url(profile.id))

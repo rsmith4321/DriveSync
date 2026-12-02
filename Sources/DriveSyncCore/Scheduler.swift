@@ -30,7 +30,11 @@ public enum Scheduler {
     }
 
     static func apply(_ profile: Profile) throws {
-        guard profile.schedule.enabled else { return try remove(profile.id) }
+        guard profile.schedule.enabled else {
+            try remove(profile.id)
+            RunStore.handOffWaitingRetry(profile.id)
+            return
+        }
         let allowAnyPath = ProcessInfo.processInfo.environment["DRIVESYNC_ALLOW_ANY_PATH"] == "1"
         guard Paths.isInstalledApp || allowAnyPath else {
             throw fail("Move DriveSync to your Applications folder before turning on nightly backups.")

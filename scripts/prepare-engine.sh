@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 version=v1.76.0
 go_version=go1.27.4
 minimum_macos=14.0
+engine_sha=2e6baa1b9f5f176b80d9e19731df88591f332c3c4798339c83921970e24d860c
 output=${DRIVESYNC_ENGINE_OUTPUT:-Vendor/rclone}
 cache_dir=${DRIVESYNC_ENGINE_CACHE_DIR:-.build/drivesync-engines}
 cache="$cache_dir/rclone-$version-$go_version-macos$minimum_macos-arm64-purego"
@@ -16,13 +17,16 @@ if [[ $(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null || true) != 1 ]]; then
 fi
 
 verify_engine() {
-  local engine=$1 architectures minos info
+  local engine=$1 digest architectures minos info
   [[ -x "$engine" ]] || return 1
+  # Verify the reproducible build's digest before executing any cached helper.
+  digest=$(/usr/bin/shasum -a 256 "$engine") || return 1
+  [[ "${digest%% *}" == "$engine_sha" ]] || return 1
   architectures=$(/usr/bin/xcrun lipo -archs "$engine") || return 1
   [[ "$architectures" == arm64 ]] || return 1
   minos=$(/usr/bin/xcrun vtool -show-build -arch arm64 "$engine" | /usr/bin/awk '$1 == "minos" { print $2 }') || return 1
   [[ "$minos" == "$minimum_macos" ]] || return 1
-  info=$(/usr/bin/arch -arm64 "$engine" version 2>/dev/null) || return 1
+  info=$(/usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/arch -arm64 "$engine" --config /dev/null version 2>/dev/null) || return 1
   /usr/bin/grep -Fqx "rclone $version" <<< "$info" &&
     /usr/bin/grep -Fqx -- "- go/version: $go_version" <<< "$info" &&
     /usr/bin/grep -Fqx -- "- go/linking: static" <<< "$info" &&
@@ -74,7 +78,7 @@ if ! verify_engine "$cache"; then
       -o "$temp/rclone" .
   )
   if ! verify_engine "$temp/rclone"; then
-    echo "The rebuilt rclone helper did not pass version, architecture, and deployment-target checks." >&2
+    echo "The rebuilt rclone helper did not pass integrity, architecture, and deployment-target checks." >&2
     exit 1
   fi
   mv -f "$temp/rclone" "$cache"
