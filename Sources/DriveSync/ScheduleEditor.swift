@@ -1,0 +1,125 @@
+import AppKit
+import DriveSyncCore
+import SwiftUI
+
+struct ScheduleEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let profile: Profile
+
+    @State private var schedule = Schedule()
+    @State private var time = Date()
+    @State private var untilDone = false
+    @State private var hours = 6.0
+    @State private var notify = true
+    @State private var transfers = 8
+    @State private var chunk = 64
+    @State private var cliPath: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    Toggle("Back up every night", isOn: $schedule.enabled)
+                    DatePicker("Start at", selection: $time, displayedComponents: .hourAndMinute)
+                        .disabled(!schedule.enabled)
+                } footer: {
+                    Text("Runs with the app closed. If the Mac is asleep at that time, the backup starts when it wakes.")
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("How long") {
+                    Picker("Length", selection: $untilDone) {
+                        Text("Stop starting new files after a time limit").tag(false)
+                        Text("Run until everything is uploaded").tag(true)
+                    }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
+                    if !untilDone {
+                        Stepper(value: $hours, in: 1...20, step: 1) {
+                            Text("Time limit: \(Int(hours)) hours")
+                        }
+                    }
+                    Text("Files already uploading finish first. Whatever is left continues the next night. If Google's 750 GB daily upload limit is reached, DriveSync pauses and tries again every 2 hours.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("While it runs") {
+                    Toggle("Keep the Mac awake", isOn: $schedule.preventSleep)
+                    Toggle("Pause scheduled backups on battery power", isOn: $schedule.pauseOnBattery)
+                    Toggle("Pause scheduled backups when the Mac is hot or in Low Power Mode", isOn: $schedule.pauseWhenBusy)
+                    Toggle("Notify me when a backup finishes", isOn: $notify)
+                }
+
+                Section {
+                    LabeledContent("Command") {
+                        Text("drivesync run --profile \"\(profile.name)\"")
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    HStack {
+                        Button("Copy Command") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("drivesync run --profile \"\(profile.name)\"", forType: .string)
+                        }
+                        Button(cliPath == nil ? "Install Command-Line Tool" : "Reinstall Command-Line Tool") { installCLI() }
+                        if let cliPath { Text("Installed at \(cliPath)").font(.caption).foregroundStyle(.secondary) }
+                    }
+                } header: {
+                    Text("Run after another job")
+                } footer: {
+                    Text("To start this backup when another job finishes (for example, a FreeFileSync batch), run this command at the end of that job. It waits until the upload is done and exits with 0 when everything is complete.")
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Advanced") {
+                    Stepper("Parallel uploads: \(transfers)", value: $transfers, in: 1...32)
+                    Picker("Upload chunk size", selection: $chunk) {
+                        ForEach([8, 16, 32, 64, 128, 256], id: \.self) { Text("\($0) MB").tag($0) }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            Divider()
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") { save() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .frame(width: 600, height: 680)
+        .onAppear {
+            schedule = profile.schedule
+            time = Calendar.current.date(bySettingHour: schedule.hour, minute: schedule.minute, second: 0, of: Date()) ?? Date()
+            untilDone = schedule.windowHours == nil
+            hours = schedule.windowHours ?? 6
+            notify = profile.notify
+            transfers = profile.transfers
+            chunk = profile.chunkSizeMB
+            cliPath = Scheduler.installedCLI?.path
+        }
+    }
+
+    private func installCLI() {
+        do {
+            cliPath = try Scheduler.installCLI().path
+        } catch {
+            model.alert = error.localizedDescription
+        }
+    }
+
+    private func save() {
+        var copy = profile
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
+        schedule.hour = parts.hour ?? 3
+        schedule.minute = parts.minute ?? 0
+        schedule.windowHours = untilDone ? nil : hours
+        copy.schedule = schedule
+        copy.notify = notify
+        copy.transfers = transfers
+        copy.chunkSizeMB = chunk
+        if model.save(copy) { dismiss() }
+    }
+}

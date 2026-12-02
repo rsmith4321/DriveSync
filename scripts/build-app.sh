@@ -1,0 +1,64 @@
+#!/bin/bash
+# Build build/DriveSync.app (universal), with the pinned rclone inside, and sign it.
+#   SIGN_IDENTITY   codesign identity (default: the first "Developer ID Application", else ad hoc)
+#   NOTARY_PROFILE  notarytool keychain profile; when set, the app is notarized and stapled
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(cat VERSION)
+build_number=${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}
+
+bash scripts/prepare-engine.sh
+swift build -c release --arch arm64 --arch x86_64
+bin=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+
+app=build/DriveSync.app
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$bin/DriveSync" "$app/Contents/MacOS/DriveSync"
+cp Vendor/rclone "$app/Contents/MacOS/rclone"
+cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+cp LICENSE THIRD-PARTY.txt "$app/Contents/Resources/"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.ryansmithphotography.drivesync</string>
+  <key>CFBundleName</key><string>DriveSync</string>
+  <key>CFBundleDisplayName</key><string>DriveSync</string>
+  <key>CFBundleExecutable</key><string>DriveSync</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$build_number</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>MIT License. Includes rclone (MIT).</string>
+</dict>
+</plist>
+PLIST
+
+# AppleDouble (._) files break signatures and update archives.
+find "$app" -name '._*' -delete
+xattr -cr "$app"
+
+identity=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -1)}
+identity=${identity:--}
+flags=(--force --options runtime)
+[[ "$identity" != "-" ]] && flags+=(--timestamp)
+codesign "${flags[@]}" --sign "$identity" "$app/Contents/MacOS/rclone"
+codesign "${flags[@]}" --sign "$identity" "$app"
+codesign --verify --deep --strict "$app"
+echo "Signed with: $identity"
+
+if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+  zip=build/DriveSync-$version.zip
+  ditto -c -k --norsrc --keepParent "$app" "$zip"
+  xcrun notarytool submit "$zip" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$app"
+  rm -f "$zip"
+  ditto -c -k --norsrc --keepParent "$app" "$zip"
+  echo "Notarized: $zip"
+fi
+echo "Built $app ($version, build $build_number)"

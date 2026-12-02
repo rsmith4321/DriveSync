@@ -1,0 +1,285 @@
+import Foundation
+
+/// File locations and JSON persistence. Everything lives in
+/// `~/Library/Application Support/DriveSync` (or `$DRIVESYNC_HOME` for tests).
+/// No token or secret is ever written here; those stay in the Keychain.
+public enum Paths {
+    public static var home: URL {
+        if let custom = ProcessInfo.processInfo.environment["DRIVESYNC_HOME"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/DriveSync", isDirectory: true)
+    }
+
+    public static func directory(_ name: String) throws -> URL {
+        let url = home.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        return url
+    }
+
+    /// The executable of this app. The same binary is the app, the CLI and the background worker.
+    public static var executable: URL {
+        if let custom = ProcessInfo.processInfo.environment["DRIVESYNC_EXECUTABLE"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom)
+        }
+        return (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath()
+    }
+
+    /// The bundled rclone engine.
+    public static func rclone() throws -> URL {
+        let fm = FileManager.default
+        var candidates: [URL] = []
+        if let custom = ProcessInfo.processInfo.environment["DRIVESYNC_RCLONE"], !custom.isEmpty {
+            candidates.append(URL(fileURLWithPath: custom))
+        }
+        let exe = executable
+        candidates.append(exe.deletingLastPathComponent().appendingPathComponent("rclone"))
+        candidates.append(exe.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Helpers/rclone"))
+        #if DEBUG
+        // Development builds run from .build/; use the checked-out Vendor copy.
+        var dir = URL(fileURLWithPath: #filePath)
+        for _ in 0..<3 { dir.deleteLastPathComponent() }
+        candidates.append(dir.appendingPathComponent("Vendor/rclone"))
+        #endif
+        if let found = candidates.first(where: { fm.isExecutableFile(atPath: $0.path) }) { return found }
+        throw fail("The bundled rclone engine is missing. Reinstall DriveSync.")
+    }
+
+    public static var isInstalledApp: Bool {
+        let path = executable.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return path.contains(".app/Contents/MacOS/")
+            && (path.hasPrefix("/Applications/") || path.hasPrefix(home + "/Applications/"))
+    }
+}
+
+enum JSON {
+    static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return e
+    }()
+    static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
+
+    static func read<T: Decodable>(_ type: T.Type, at url: URL) throws -> T? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        do {
+            return try decoder.decode(type, from: data)
+        } catch {
+            throw fail("A DriveSync settings file is damaged: \(url.lastPathComponent)")
+        }
+    }
+
+    static func write<T: Encodable>(_ value: T, to url: URL) throws {
+        let data = try encoder.encode(value)
+        try data.write(to: url, options: [.atomic])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    static func remove(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
+/// An advisory `flock` lock. Held until the object is released.
+public final class FileLock {
+    private let fd: Int32
+
+    private init(fd: Int32) { self.fd = fd }
+
+    deinit {
+        flock(fd, LOCK_UN)
+        close(fd)
+    }
+
+    /// Returns nil when another process holds the lock.
+    public static func tryAcquire(_ name: String) throws -> FileLock? {
+        let url = try Paths.directory("runtime").appendingPathComponent(name)
+        let fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw fail("DriveSync could not open its lock file.") }
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            close(fd)
+            return nil
+        }
+        return FileLock(fd: fd)
+    }
+
+    public static func acquire(_ name: String) throws -> FileLock {
+        let url = try Paths.directory("runtime").appendingPathComponent(name)
+        let fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw fail("DriveSync could not open its lock file.") }
+        flock(fd, LOCK_EX)
+        return FileLock(fd: fd)
+    }
+
+    public static func isHeld(_ name: String) -> Bool {
+        guard let lock = try? tryAcquire(name) else { return true }
+        _ = lock
+        return false
+    }
+}
+
+public enum ProfileStore {
+    static func url(_ id: UUID) throws -> URL {
+        try Paths.directory("profiles").appendingPathComponent("\(id.uuidString).json")
+    }
+
+    public static func all() throws -> [Profile] {
+        let dir = try Paths.directory("profiles")
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return try files.filter { $0.pathExtension == "json" }
+            .compactMap { try JSON.read(Profile.self, at: $0) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    public static func load(_ id: UUID) throws -> Profile? {
+        try JSON.read(Profile.self, at: url(id))
+    }
+
+    public static func find(_ nameOrID: String) throws -> Profile {
+        let profiles = try all()
+        if let match = profiles.first(where: { $0.id.uuidString.caseInsensitiveCompare(nameOrID) == .orderedSame })
+            ?? profiles.first(where: { $0.name.caseInsensitiveCompare(nameOrID) == .orderedSame }) {
+            return match
+        }
+        throw fail("No backup named “\(nameOrID)”.")
+    }
+
+    /// Validates and saves a profile, then installs or removes its nightly schedule.
+    @discardableResult
+    public static func save(_ input: Profile) throws -> Profile {
+        let lock = try FileLock.acquire("profiles.lock")
+        defer { _ = lock }
+        var profile = input
+        profile.name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !profile.name.isEmpty else { throw fail("Enter a name for the backup.") }
+        if try all().contains(where: { $0.id != profile.id && $0.name.caseInsensitiveCompare(profile.name) == .orderedSame }) {
+            throw fail("Another backup already has this name.")
+        }
+        let s = profile.schedule
+        guard (0...23).contains(s.hour), (0...59).contains(s.minute) else { throw fail("Enter a valid start time.") }
+        if let hours = s.windowHours, hours <= 0 { throw fail("Enter a time limit above zero, or choose Run until done.") }
+        guard (1...32).contains(profile.transfers) else { throw fail("Use 1 to 32 parallel uploads.") }
+        guard [8, 16, 32, 64, 128, 256].contains(profile.chunkSizeMB) else { throw fail("Choose a supported upload chunk size.") }
+        if profile.pairs.isEmpty && s.enabled { throw fail("Add a folder pair before turning on the schedule.") }
+
+        let previous = try load(profile.id)
+        var targets: [(String, String)] = []
+        for index in profile.pairs.indices {
+            var pair = profile.pairs[index]
+            pair.name = pair.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            pair.destination = pair.destination.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+            try PairRules.validate(pair)
+            for (remote, dest) in targets where remote == pair.remote {
+                if dest == pair.destination || dest.hasPrefix(pair.destination + "/") || pair.destination.hasPrefix(dest + "/") {
+                    throw fail("Each folder pair in a backup needs its own Drive folder (they can't be inside each other).")
+                }
+            }
+            targets.append((pair.remote, pair.destination))
+            // Keep the saved identity on ordinary edits. A new or changed folder is checked on disk.
+            if let old = previous?.pairs.first(where: { $0.id == pair.id && $0.source == pair.source }),
+               let identity = old.sourceIdentity {
+                pair.sourceIdentity = identity
+            } else {
+                pair.sourceIdentity = try SourceCheck.identify(pair.source)
+            }
+            profile.pairs[index] = pair
+        }
+
+        let scheduleChanged = previous?.schedule != profile.schedule
+        try JSON.write(profile, to: url(profile.id))
+        if scheduleChanged || (profile.schedule.enabled && !Scheduler.isInstalled(profile.id)) {
+            do {
+                try Scheduler.apply(profile)
+            } catch {
+                if let previous { try? JSON.write(previous, to: url(profile.id)) } else { JSON.remove(try url(profile.id)) }
+                throw error
+            }
+        }
+        return profile
+    }
+
+    public static func delete(_ id: UUID) throws {
+        guard let lock = try FileLock.tryAcquire(RunStore.runLock) else {
+            throw fail("Wait for the running backup to finish before deleting this backup.")
+        }
+        defer { _ = lock }
+        try Scheduler.remove(id)
+        JSON.remove(try RunStore.retryURL(id))
+        JSON.remove(try url(id))
+    }
+}
+
+public enum PairRules {
+    public static let reserved = "_Replaced"
+
+    public static func validate(_ pair: FolderPair) throws {
+        guard pair.source.hasPrefix("/") else { throw fail("Choose a local folder.") }
+        guard Connections.isValidName(pair.remote) else { throw fail("Choose a Google Drive connection.") }
+        guard isSafeDrivePath(pair.destination) else {
+            throw fail("Choose a Drive folder (not the top level of Drive and not inside _Replaced).")
+        }
+        for rule in pair.filters {
+            guard (rule.hasPrefix("+ ") || rule.hasPrefix("- ")), rule.count > 2,
+                  !rule.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+                throw fail("Each filter must start with “+ ” or “- ” followed by a pattern, like “- *.tmp”.")
+            }
+        }
+        for name in pair.includeSubfolders where name.isEmpty || name.contains("/") {
+            throw fail("A selected subfolder name is not valid.")
+        }
+    }
+
+    public static func isSafeDrivePath(_ path: String) -> Bool {
+        guard !path.isEmpty, !path.contains(":"),
+              !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return false }
+        return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
+            !$0.isEmpty && $0 != "." && $0 != ".." && $0.caseInsensitiveCompare(reserved) != .orderedSame
+        }
+    }
+
+    /// Replaced and removed files go next to the destination:
+    /// `Photo Archive/All Pictures` → `Photo Archive/_Replaced/<date>/All Pictures`.
+    public static func backupPath(for destination: String, date: Date = Date()) -> String {
+        let parts = destination.split(separator: "/").map(String.init)
+        let day = ISO8601DateFormatter.string(from: date, timeZone: .current, formatOptions: [.withFullDate])
+        let parent = parts.dropLast().joined(separator: "/")
+        let base = (parent.isEmpty ? "" : parent + "/") + reserved + "/" + day + "/" + (parts.last ?? "")
+        return base
+    }
+}
+
+enum SourceCheck {
+    static func identify(_ path: String) throws -> SourceIdentity {
+        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        var st = stat()
+        guard stat(url.path, &st) == 0 else {
+            throw fail("The local folder “\(path)” isn't available. Check that its drive is connected.")
+        }
+        guard (st.st_mode & S_IFMT) == S_IFDIR else { throw fail("“\(path)” is not a folder.") }
+        if path.hasPrefix("/Volumes/") && !url.path.hasPrefix("/Volumes/") {
+            throw fail("The drive for “\(path)” isn't connected.")
+        }
+        let values = try? url.resourceValues(forKeys: [.volumeUUIDStringKey])
+        return SourceIdentity(path: url.path, inode: UInt64(st.st_ino), device: st.st_dev, volumeUUID: values?.volumeUUIDString)
+    }
+
+    /// Makes sure the folder is still the one that was chosen, so an unmounted drive
+    /// (or an empty folder with the same name) is never treated as "everything was deleted".
+    static func verify(_ pair: FolderPair) throws {
+        guard let expected = pair.sourceIdentity else { throw fail("Save the folder pair before running it.") }
+        let current = try identify(pair.source)
+        let sameVolume = expected.volumeUUID != nil ? current.volumeUUID == expected.volumeUUID : current.device == expected.device
+        guard sameVolume, current.inode == expected.inode else {
+            throw fail("The local folder “\(pair.source)” has changed or its drive isn't connected. Reconnect the drive, or choose the folder again in the pair settings.")
+        }
+    }
+}

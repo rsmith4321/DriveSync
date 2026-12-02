@@ -1,0 +1,55 @@
+import AppKit
+import DriveSyncCore
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // `swift run` builds aren't bundled; make them behave like a normal app.
+        if Bundle.main.bundleURL.pathExtension != "app" {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+}
+
+struct DriveSyncApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var model = AppModel()
+
+    var body: some Scene {
+        Window("DriveSync", id: "main") {
+            ContentView()
+                .environment(model)
+                .frame(minWidth: 900, minHeight: 560)
+                .alert("DriveSync", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
+                    Button("OK") { model.alert = nil }
+                } message: {
+                    Text(model.alert ?? "")
+                }
+        }
+        .defaultSize(width: 1100, height: 720)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Backup") { model.newProfile() }.keyboardShortcut("n")
+            }
+        }
+
+        MenuBarExtra {
+            MenuBarView().environment(model)
+        } label: {
+            Image(systemName: menuBarSymbol)
+        }
+        .menuBarExtraStyle(.window)
+    }
+
+    private var menuBarSymbol: String {
+        switch model.status?.state {
+        case .running, .pending: "arrow.triangle.2.circlepath.icloud"
+        case .paused, .quota: "pause.circle"
+        case .failed: "exclamationmark.icloud"
+        default: "icloud"
+        }
+    }
+}
