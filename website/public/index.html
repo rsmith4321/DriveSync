@@ -29,8 +29,8 @@
       "description": "A native Mac app that backs up local folders to Google Drive.",
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "macOS 14 or later on Apple silicon",
-      "softwareVersion": "0.3.0",
-      "downloadUrl": "https://github.com/rsmith4321/DriveSync/releases/download/v0.3.0/DriveSync-0.3.0-Apple-Silicon.zip",
+      "softwareVersion": "0.3.1",
+      "downloadUrl": "https://github.com/rsmith4321/DriveSync/releases/download/v0.3.1/DriveSync-0.3.1-Apple-Silicon.zip",
       "author": {"@type": "Person", "name": "Ryan Smith", "url": "https://www.ryansmithphotography.com/"}
     }
   </script>
@@ -54,7 +54,7 @@
           <span aria-hidden="true" class="theme-moon">☾</span>
           <span aria-hidden="true" class="theme-sun">☀</span>
         </button>
-        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.0/DriveSync-0.3.0-Apple-Silicon.zip">Download</a>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.1/DriveSync-0.3.1-Apple-Silicon.zip">Download</a>
       </div>
     </div>
   </header>
@@ -67,10 +67,10 @@
           <h1>Back up your Mac folders to Google Drive.</h1>
           <p class="lead">See what will change before you upload. Keep extra files in Drive with Update, or use Mirror to keep the Drive backup in step with your Mac.</p>
           <div class="actions">
-            <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.0/DriveSync-0.3.0-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+            <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.1/DriveSync-0.3.1-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
             <a class="button button-secondary" href="/setup/">Setup guide</a>
           </div>
-          <p class="requirements">Apple silicon · macOS 14 or later · Version 0.3.0</p>
+          <p class="requirements">Apple silicon · macOS 14 or later · Version 0.3.1</p>
         </div>
         <figure class="hero-figure">
           <a class="app-shot" href="/assets/compare.webp" aria-label="Open the larger DriveSync Compare screenshot">
@@ -83,7 +83,12 @@
 
     <section class="section section-compact" id="features">
       <div class="container">
-        <h2 class="visually-hidden">DriveSync features</h2>
+        <div class="section-heading archive-story">
+          <h2>Why I built DriveSync</h2>
+          <p class="lead">I wanted to back up years of photo and video archives to Google Drive while keeping idle memory use low.</p>
+          <p>DriveSync compares your folders with Drive each time a backup runs. The transfer process exits when the run ends, so scheduled backups don’t need to keep an archive-wide file index in memory between runs. Set a nightly schedule and macOS starts the backup even if you’ve quit the app.</p>
+          <p>I use Drive for desktop to sync Documents and current projects as I work. DriveSync handles my big archive on a schedule. <a href="https://support.google.com/drive/answer/10838124">How Drive for desktop syncs files</a></p>
+        </div>
         <div class="grid feature-grid">
           <article class="card">
             <span class="feature-icon icon-compare" aria-hidden="true">⇄</span>
@@ -118,7 +123,7 @@
             <p class="mode-note">Use Update when keeping extra Drive files is part of your backup plan.</p>
           </article>
           <article class="card mode-card">
-            <span class="feature-icon icon-recover" aria-hidden="true">=</span>
+            <span class="feature-icon icon-mirror" aria-hidden="true">=</span>
             <h3>Mirror</h3>
             <p>Make the active Drive folder follow the Mac folder. Mirror replaces differing Drive copies and moves Drive-only files into <code>_Replaced</code> for recovery.</p>
             <p class="mode-note">Use Mirror when the Mac folder is the source of truth.</p>
@@ -173,11 +178,15 @@
         <div class="faq">
           <details>
             <summary>Which Macs can run it?</summary>
-            <p>DriveSync 0.3.0 runs on Apple silicon Macs with macOS 14 or later. Check <strong>Apple menu → About This Mac</strong> for your Mac’s chip and macOS version.</p>
+            <p>DriveSync 0.3.1 runs on Apple silicon Macs with macOS 14 or later. Check <strong>Apple menu → About This Mac</strong> for your Mac’s chip and macOS version.</p>
           </details>
           <details>
             <summary>Why do I need to set up Google API access?</summary>
             <p>DriveSync connects to Google Drive directly from your Mac. Your Desktop OAuth client tells Google which connection is requesting permission. The <a href="/setup/">setup guide</a> explains how this compares with FreeFileSync and walks through the Google Cloud screens.</p>
+          </details>
+          <details>
+            <summary>How does scheduling compare with Backblaze?</summary>
+            <p>Backblaze Computer Backup defaults to Continuous. Its Once Per Day mode still looks for changes in the background and uploads during the window you choose. Its manual mode scans and uploads when you click Backup Now. DriveSync checks the folders you choose when a backup starts and sends the needed files to Google Drive. <a href="https://www.backblaze.com/computer-backup/docs/backup-schedule">Backblaze backup schedules</a></p>
           </details>
           <details>
             <summary>What checks apply before Mirror removes files?</summary>
@@ -202,8 +211,8 @@
           <p>Apple silicon · macOS 14 or later</p>
         </div>
         <div class="actions">
-          <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.0/DriveSync-0.3.0-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
-          <a class="button button-secondary" href="https://github.com/rsmith4321/DriveSync/releases/tag/v0.3.0">Release notes</a>
+          <a class="button button-primary" href="https://github.com/rsmith4321/DriveSync/releases/download/v0.3.1/DriveSync-0.3.1-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+          <a class="button button-secondary" href="https://github.com/rsmith4321/DriveSync/releases/tag/v0.3.1">Release notes</a>
         </div>
       </div>
     </section>

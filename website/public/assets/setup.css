@@ -1,6 +1,7 @@
 .guide-intro {
   padding: clamp(3rem, 6vw, 6rem) 0 clamp(2.5rem, 5vw, 4.5rem);
   border-bottom: 1px solid var(--line);
+  background: linear-gradient(115deg, var(--glow-faint), var(--page) 55%, var(--glow));
 }
 .guide-back, .guide-article a, .guide-index a { color: var(--brand); }
 .guide-back { font-weight: 600; font-size: .94rem; }
@@ -34,7 +35,7 @@
 .guide-steps > li { margin: 0 0 1.45rem; padding-left: .45rem; }
 .guide-steps > li::marker { color: var(--brand); font-weight: 750; }
 .guide-article code { font-size: .87em; overflow-wrap: anywhere; }
-.guide-article .guide-note { background: var(--soft); border-left: .2rem solid var(--brand); border-radius: .5rem; padding: 1rem 1.15rem; }
+.guide-article .guide-note { background: var(--chip-green); border-inline-start: .2rem solid var(--icon-green); border-radius: .5rem; padding: 1rem 1.15rem; }
 .guide-scopes { margin: .65rem 0; }
 .guide-scopes dt { font-weight: 700; }
 .guide-scopes dd { margin: 0 0 .75rem; }

@@ -1,30 +1,33 @@
 :root {
   color-scheme: light;
-  --page: #fbfdfc;
+  --page: #f8faff;
   --paper: #fff;
-  --soft: #eef5f2;
-  --ink: #172923;
-  --muted: #41564d;
-  --faint: #50645c;
-  --line: #dce9e2;
-  --quiet-line: #b6cec3;
-  --quiet-hover: #e7f2ed;
-  --brand: #066453;
-  --primary: #06735d;
-  --primary-hover: #055a49;
+  --soft: #edf3fc;
+  --ink: #17243a;
+  --muted: #344660;
+  --faint: #465978;
+  --line: #d6e2f4;
+  --quiet-line: #687f9f;
+  --quiet-hover: #e4eeff;
+  --brand: #174ea6;
+  --primary: #0b57d0;
+  --primary-hover: #0847ab;
   --on-primary: #fff;
-  --focus: #076e5e;
-  --header: #fbfdfcf2;
-  --glow: #c9ebde;
-  --glow-faint: #ebf7f1;
-  --chip-green: #e2f3ed;
-  --icon-green: #066653;
-  --chip-blue: #e6eff8;
-  --icon-blue: #315f93;
-  --chip-amber: #faf0df;
-  --icon-amber: #865820;
-  --card-shadow: 0 2px 4px #152f2210, 0 12px 30px #163b2609;
-  --shot-shadow: 0 22px 65px #0b372830, 0 4px 12px #163b2614;
+  --focus: #154fb3;
+  --header: #f8fafff2;
+  --glow: #d8e7ff;
+  --glow-faint: #e1f3e6;
+  --glow-warm: #fff2ce;
+  --chip-green: #e0f3e5;
+  --icon-green: #12612e;
+  --chip-blue: #e1ecff;
+  --icon-blue: #174ea6;
+  --chip-amber: #fff0c2;
+  --icon-amber: #754900;
+  --chip-red: #fce5e3;
+  --icon-red: #a01815;
+  --card-shadow: 0 2px 4px #173d7310, 0 12px 30px #173d7309;
+  --shot-shadow: 0 22px 65px #13396930, 0 4px 12px #173d7314;
   --width: 73rem;
   --gutter: clamp(1rem, 4vw, 2rem);
   --radius: 1rem;
@@ -32,29 +35,32 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #121d1a;
-  --paper: #192722;
-  --soft: #16241f;
-  --ink: #edf6f1;
-  --muted: #bbd1c6;
-  --faint: #aec1b8;
-  --line: #32493f;
-  --quiet-line: #426356;
-  --quiet-hover: #213a31;
-  --brand: #83dec4;
-  --primary: #6ad5b7;
-  --primary-hover: #89e5cc;
-  --on-primary: #102a20;
-  --focus: #9af2d5;
-  --header: #121d1af2;
-  --glow: #24463a;
-  --glow-faint: #1b2e27;
-  --chip-green: #1e4539;
-  --icon-green: #9af1d3;
-  --chip-blue: #263d51;
-  --icon-blue: #b6d8fd;
-  --chip-amber: #4a3a25;
-  --icon-amber: #ffdba9;
+  --page: #111923;
+  --paper: #192536;
+  --soft: #172231;
+  --ink: #edf3ff;
+  --muted: #c2d1e8;
+  --faint: #afc2df;
+  --line: #30445e;
+  --quiet-line: #8198bc;
+  --quiet-hover: #263b58;
+  --brand: #b0ccfb;
+  --primary: #a8c7fa;
+  --primary-hover: #c6dcff;
+  --on-primary: #122c56;
+  --focus: #b5d1ff;
+  --header: #111923f2;
+  --glow: #243b60;
+  --glow-faint: #19342d;
+  --glow-warm: #3a2e1d;
+  --chip-green: #1d3b2c;
+  --icon-green: #a3e1ad;
+  --chip-blue: #233c64;
+  --icon-blue: #bbd5ff;
+  --chip-amber: #483819;
+  --icon-amber: #ffda79;
+  --chip-red: #46292d;
+  --icon-red: #ffc0bc;
   --card-shadow: none;
   --shot-shadow: 0 22px 65px #0006, 0 4px 12px #0004;
 }
@@ -62,29 +68,32 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --page: #121d1a;
-    --paper: #192722;
-    --soft: #16241f;
-    --ink: #edf6f1;
-    --muted: #bbd1c6;
-    --faint: #aec1b8;
-    --line: #32493f;
-    --quiet-line: #426356;
-    --quiet-hover: #213a31;
-    --brand: #83dec4;
-    --primary: #6ad5b7;
-    --primary-hover: #89e5cc;
-    --on-primary: #102a20;
-    --focus: #9af2d5;
-    --header: #121d1af2;
-    --glow: #24463a;
-    --glow-faint: #1b2e27;
-    --chip-green: #1e4539;
-    --icon-green: #9af1d3;
-    --chip-blue: #263d51;
-    --icon-blue: #b6d8fd;
-    --chip-amber: #4a3a25;
-    --icon-amber: #ffdba9;
+    --page: #111923;
+    --paper: #192536;
+    --soft: #172231;
+    --ink: #edf3ff;
+    --muted: #c2d1e8;
+    --faint: #afc2df;
+    --line: #30445e;
+    --quiet-line: #8198bc;
+    --quiet-hover: #263b58;
+    --brand: #b0ccfb;
+    --primary: #a8c7fa;
+    --primary-hover: #c6dcff;
+    --on-primary: #122c56;
+    --focus: #b5d1ff;
+    --header: #111923f2;
+    --glow: #243b60;
+    --glow-faint: #19342d;
+    --glow-warm: #3a2e1d;
+    --chip-green: #1d3b2c;
+    --icon-green: #a3e1ad;
+    --chip-blue: #233c64;
+    --icon-blue: #bbd5ff;
+    --chip-amber: #483819;
+    --icon-amber: #ffda79;
+    --chip-red: #46292d;
+    --icon-red: #ffc0bc;
     --card-shadow: none;
     --shot-shadow: 0 22px 65px #0006, 0 4px 12px #0004;
   }
@@ -127,6 +136,9 @@ a:hover { text-decoration-thickness: .12em; }
 a:focus-visible, button:focus-visible, summary:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 4px;
+}
+@media (forced-colors: active) {
+  a:focus-visible, button:focus-visible, summary:focus-visible { outline-color: Highlight; }
 }
 img { display: block; max-width: 100%; height: auto; }
 button { font: inherit; }
@@ -215,6 +227,7 @@ code {
   color: var(--brand);
   background: var(--quiet-hover);
 }
+.site-nav a[aria-current="page"] { text-decoration: underline; text-decoration-thickness: .12em; }
 .header-actions {
   display: flex;
   align-items: center;
@@ -272,7 +285,8 @@ code {
   padding-block: clamp(2.35rem, 5.4vw, 4.5rem) clamp(2.35rem, 5.4vw, 4.6rem);
   background:
     radial-gradient(ellipse at 75% 35%, var(--glow), transparent 63%),
-    radial-gradient(ellipse at 12% 1%, var(--glow-faint), transparent 48%);
+    radial-gradient(ellipse at 12% 1%, var(--glow-faint), transparent 48%),
+    radial-gradient(ellipse at 95% 100%, var(--glow-warm), transparent 48%);
 }
 .hero-grid {
   display: grid;
@@ -306,6 +320,8 @@ figcaption { margin-top: .85rem; color: var(--faint); font-size: .85rem; text-al
 .section-soft { background: var(--soft); }
 .section-heading { max-width: 42rem; margin-bottom: 1.5rem; }
 .section-heading .lead { margin-top: .65rem; }
+.archive-story { max-width: 49rem; margin-bottom: 1.8rem; }
+.archive-story p + p { margin-top: .65rem; }
 .section-note { margin-top: 1.1rem; color: var(--faint); }
 .eyebrow {
   margin-bottom: .45rem;
@@ -341,6 +357,7 @@ figcaption { margin-top: .85rem; color: var(--faint); font-size: .85rem; text-al
 .icon-compare { background: var(--chip-green); color: var(--icon-green); }
 .icon-schedule { background: var(--chip-blue); color: var(--icon-blue); }
 .icon-recover { background: var(--chip-amber); color: var(--icon-amber); }
+.icon-mirror { background: var(--chip-red); color: var(--icon-red); }
 .mode-card { display: flex; flex-direction: column; align-items: flex-start; }
 .mode-card .mode-note {
   align-self: stretch;
