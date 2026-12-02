@@ -265,7 +265,7 @@ struct CompareView: View {
     }
 
     private func filtered(_ nodes: [CompareNode], search: String) -> [CompareNode] {
-        nodes.compactMap { node in
+        nodes.compactMap { node -> CompareNode? in
             let pathMatches = search.isEmpty || node.path.localizedStandardContains(search)
             if let status = node.status {
                 return pathMatches && (selectedStatus.map { $0 == status } ?? (status != .same)) ? node : nil
