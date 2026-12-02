@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- Backups compare all selected folders before uploading. The dashboard shows **Found so far** during comparison and **Left to upload** after the comparison finishes. Retries compare the unfinished pairs again.
+
 ## 0.3.2
 
 - Opening DriveSync again brings its existing window forward and keeps a single menu bar icon. Uploads and scheduled retries run independently of the window.

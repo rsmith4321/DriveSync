@@ -6,14 +6,14 @@ with the app closed. Uploads use [rclone](https://rclone.org), which ships insid
 
 ## Install
 
-Download **DriveSync-0.3.2-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
+Download **DriveSync-0.3.3-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
 **DriveSync.app** to Applications, and open it. Both DriveSync and its sync engine run natively
 on Apple silicon without Rosetta.
 [DriveSync website](https://drivesyncapp.com/) · [Download DriveSync](https://github.com/rsmith4321/DriveSync/releases/latest)
 
 ## Back up
 
-Open **Backups**, then select a backup. **Compare** opens in the same window. Use **Back to** the backup to return to its settings and **Back to Backups** to see every backup. The transfer summary shows this run’s discovered upload total, completed upload sizes, and most recent transfer rate. It stays visible while the run waits for Google Drive, and Reports keeps the figures afterward.
+Open **Backups**, then select a backup. **Compare** opens in the same window. Use **Back to** the backup to return to its settings and **Back to Backups** to see every backup. DriveSync compares every selected folder before uploading. The dashboard shows **Found so far** during comparison and **Left to upload** when the full selection has been checked. The remaining size decreases as files finish uploading. It stays visible while the run waits for Google Drive, and Reports keeps the figures afterward.
 
 - **Folder Activity** shows top-level folders on the Mac next to their Drive destinations. **Refresh Sizes** measures both sides on demand, using the backup’s exclusions. The app remembers the date and folder totals. Current transfers and the five most recent confirmed uploads appear above the folder rows. Use Compare for individual file changes.
 - **Folders to Back Up** lets you choose a source once. Select **Whole Folder**, expand any branch, and uncheck the folders to skip. New folders are included automatically unless they fall under an exclusion. Existing pairs using **Only Selected Subfolders** keep their saved selection.

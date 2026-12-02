@@ -53,8 +53,8 @@ struct ReportDetail: View {
             TransferSummaryView(report: report)
             if let left = report.remainingBytes, left > 0 {
                 HStack(spacing: 24) {
-                    figure("Left to upload", uploadedFileSummary(report.remainingFiles ?? 0, bytes: left))
-                    if let days = Format.daysLeft(remainingBytes: left, speed: 0), days >= 1 {
+                    figure(report.uploadComparisonComplete == false ? "Found so far" : "Left to upload", uploadedFileSummary(report.remainingFiles ?? 0, bytes: left))
+                    if report.uploadComparisonComplete != false, let days = Format.daysLeft(remainingBytes: left, speed: 0), days >= 1 {
                         figure("At 750 GB/day", "about \(Int(days.rounded(.up))) days")
                             .help("This estimate assumes the full Google Workspace daily upload allowance is available. Uploads and copies from other apps can extend it.")
                     }
@@ -91,7 +91,8 @@ struct ReportDetail: View {
                             Text("\(Format.count(pair.removedFiles)) files gone from the Mac moved to \(PairRules.reserved) in Drive").font(.callout)
                         }
                         if let left = pair.remainingBytes, left > 0 {
-                            Text("Still to upload: \(Format.count(pair.remainingFiles ?? 0)) files (\(Format.bytes(left)))").font(.callout)
+                            let label = report.uploadComparisonComplete == false ? "Found so far" : "Still to upload"
+                            Text("\(label): \(Format.count(pair.remainingFiles ?? 0)) files (\(Format.bytes(left)))").font(.callout)
                         }
                         if let message = pair.message {
                             Text(message).font(.callout).foregroundStyle(pair.state == .complete ? Color.secondary : Color.orange)

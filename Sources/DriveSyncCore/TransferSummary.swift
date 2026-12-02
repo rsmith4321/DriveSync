@@ -71,7 +71,12 @@ extension PairReport {
         return TransferAttemptBaseline(confirmed: base, activity: recordedActivity)
     }
 
-    mutating func recordTransferProgress(_ measurement: TransferProgress, after base: TransferAttemptBaseline) {
+    mutating func recordTransferProgress(_ measurement: TransferProgress, after base: TransferAttemptBaseline, planned: Tally? = nil) {
+        if let planned {
+            let copies = measurement.confirmedUploads ?? ConfirmedUploads()
+            remainingBytes = max(0, max(planned.bytes, measurement.discoveredUploadBytes ?? 0) - copies.bytes)
+            remainingFiles = max(0, planned.files - copies.files)
+        }
         progress = measurement
         progress?.transferActivity = nil
         // The same cumulative stats can be published live and again on exit.

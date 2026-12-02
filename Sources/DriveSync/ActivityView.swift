@@ -59,7 +59,10 @@ struct LiveProgressCard: View {
             if report.state == .quota || progress.googleDriveLimit?.retrying == true {
                 GoogleLimitNotice(report: report)
             }
-            if report.state != .quota {
+            if report.uploadComparisonComplete == false, report.state.isActive {
+                Text("Uploads begin after every selected folder has been compared.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if report.state != .quota {
                 ProgressView(value: progress.fraction ?? 0)
                     .progressViewStyle(.linear)
                     .accessibilityLabel("Current folder transfer progress")
@@ -109,6 +112,7 @@ struct LiveProgressCard: View {
             return report.backupSettingsChanged == true ? "\(report.profileName) needs a fresh backup" : "\(report.profileName) is waiting for Google Drive"
         case .pending: return "\(report.profileName): starting…"
         default:
+            if report.uploadComparisonComplete == false { return "Comparing selected folders…" }
             if let pair = report.pairs.first(where: { $0.state == .running }) {
                 if progress.totalTransfers == 0 && progress.checks == 0 { return "\(pair.name): checking what changed…" }
                 return "\(pair.name): uploading"
@@ -172,11 +176,14 @@ struct TransferSummaryView: View {
 
     var body: some View {
         let summary = report.transferSummary
+        let hasPlan = report.uploadComparisonComplete == true || report.state == .complete
+        let left = report.uploadComparisonComplete != nil ? report.remainingBytes
+            : (report.state == .complete ? 0 : summary.totalBytes.map { max(0, $0 - summary.uploadedBytes) })
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 16)],
                   alignment: .leading, spacing: 12) {
-            metric("Total to upload", symbol: "tray.full", tone: .mac,
-                   value: summary.totalBytes.map(bytes) ?? "Unknown",
-                   note: summary.totalIsPartial ? "Discovered so far" : "This backup")
+            metric(hasPlan ? "Left to upload" : "Found so far", symbol: "tray.full", tone: .mac,
+                   value: left.map(bytes) ?? "—",
+                   note: hasPlan ? "Remaining file sizes" : (report.state.isActive ? "Comparing selected folders" : "Comparison incomplete"))
             metric("Uploaded to Drive", symbol: "checkmark.icloud", tone: .drive,
                    value: summary.uploadedBytesIsPartial && summary.uploadedBytes == 0
                        ? "Size unavailable" : bytes(summary.uploadedBytes),

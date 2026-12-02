@@ -423,6 +423,52 @@ public enum RunStore {
         }
     }
 
+    /// Complete a read-only pass over the entire selection before any pair can write to Drive.
+    private static func compareSelectedFolders(in job: inout Job, deadline: Date?, control: @escaping () -> RunControl) throws {
+        job.report.uploadComparisonComplete = false
+        for index in job.report.pairs.indices {
+            job.report.pairs[index].remainingBytes = 0
+            job.report.pairs[index].remainingFiles = 0
+            job.report.pairs[index].progress = nil
+        }
+        try JSON.write(job.report, to: activeURL)
+        guard job.profile.pairs.map(\.id) == job.report.pairs.map(\.id) else {
+            job.report.state = .failed
+            job.report.message = "The saved folder pairs changed. Start a fresh backup."
+            return
+        }
+        for (index, pair) in job.profile.pairs.enumerated() where job.report.pairs[index].state != .complete {
+            do {
+                job.report.pairs[index].state = .running
+                let tally = try Engine.remaining(pair, profile: job.profile, mode: job.mode == .mirror ? .mirror : pair.mode,
+                                                 deadline: deadline, control: control) { tally, observation in
+                    job.report.pairs[index].remainingBytes = tally.bytes
+                    job.report.pairs[index].remainingFiles = tally.files
+                    job.report.state = observation.paused ? .paused : .running
+                    job.report.pairs[index].state = job.report.state
+                    recordGoogleLimit(observation.googleDriveLimit, in: &job.report)
+                    try? JSON.write(job.report, to: activeURL)
+                }
+                job.report.pairs[index].remainingBytes = tally.bytes
+                job.report.pairs[index].remainingFiles = tally.files
+                job.report.pairs[index].state = .pending
+            } catch {
+                switch error {
+                case CompareInterruption.cancelled: job.report.state = .cancelled
+                case CompareInterruption.timeLimit: job.report.state = .timeLimit
+                case CompareInterruption.rateLimited: job.report.state = .quota
+                default: job.report.state = .failed
+                }
+                job.report.pairs[index].state = job.report.state
+                job.report.pairs[index].message = error.localizedDescription
+                job.report.message = error.localizedDescription
+                break
+            }
+        }
+        job.report.uploadComparisonComplete = job.report.state == .running
+        try JSON.write(job.report, to: activeURL)
+    }
+
     static func execute(_ input: Job, lock: FileLock) throws -> Bool {
         var job = input
         let snapshotURL = try jobURL(job.report.id)
@@ -476,8 +522,10 @@ public enum RunStore {
             }
         }
 
+        try compareSelectedFolders(in: &job, deadline: deadline, control: control)
         var lastSave = Date.distantPast
         for (index, pair) in job.profile.pairs.enumerated() {
+            guard job.report.uploadComparisonComplete == true else { break }
             guard index < job.report.pairs.count else { break }
             if job.report.pairs[index].state == .complete { continue }
             if control() == .cancel {
@@ -493,8 +541,7 @@ public enum RunStore {
             let uploadedBeforeAttempt = job.report.pairs[index].beginTransferAttempt()
             job.report.pairs[index].state = .running
             job.report.pairs[index].message = nil
-            job.report.pairs[index].remainingBytes = nil
-            job.report.pairs[index].remainingFiles = nil
+            let planned = Tally(files: job.report.pairs[index].remainingFiles ?? 0, bytes: job.report.pairs[index].remainingBytes ?? 0)
             try? JSON.write(job.report, to: activeURL)
             let outcome: PairOutcome
             var latestProgress = TransferProgress()
@@ -503,7 +550,7 @@ public enum RunStore {
                                          approvedDigest: job.approvals[pair.id.uuidString], deadline: deadline,
                                          control: control) { progress in
                     latestProgress = progress
-                    job.report.pairs[index].recordTransferProgress(progress, after: uploadedBeforeAttempt)
+                    job.report.pairs[index].recordTransferProgress(progress, after: uploadedBeforeAttempt, planned: planned)
                     let state: RunState = progress.paused ? .paused : .running
                     let stateChanged = job.report.state != state
                     let previousLimit = job.report.googleDriveLimit
@@ -524,7 +571,7 @@ public enum RunStore {
             var item = job.report.pairs[index]
             item.state = outcome.state
             item.message = outcome.message
-            item.recordTransferProgress(outcome.progress, after: uploadedBeforeAttempt)
+            item.recordTransferProgress(outcome.progress, after: uploadedBeforeAttempt, planned: planned)
             item.removedFiles += outcome.removedFiles
             item.errors = Array((item.errors + outcome.errors).suffix(50))
             recordGoogleLimit(outcome.progress.googleDriveLimit, in: &job.report)
@@ -551,7 +598,7 @@ public enum RunStore {
 
         // For the morning report: what is still waiting after a run that stopped early.
         // A remaining-file scan would immediately issue more requests to a rate-limited account.
-        if job.report.state == .timeLimit, job.report.googleDriveLimit == nil {
+        if job.report.state == .timeLimit, job.report.uploadComparisonComplete == true, job.report.googleDriveLimit == nil {
             let tallyDeadline = Date().addingTimeInterval(30)
             for (index, pair) in job.profile.pairs.enumerated() where job.report.pairs[index].state != .complete {
                 if control() == .cancel || Date() >= tallyDeadline { break }
@@ -663,7 +710,7 @@ public enum RunStore {
             parts.append("Uploaded \(Format.count(report.uploadedFiles)) files (\(Format.bytes(report.uploadedBytes))).")
         }
         if let left = report.remainingBytes, left > 0 {
-            parts.append("\(Format.bytes(left)) still to upload.")
+            parts.append(report.uploadComparisonComplete == false ? "\(Format.bytes(left)) found so far." : "\(Format.bytes(left)) still to upload.")
         }
         return parts.joined(separator: " ")
     }

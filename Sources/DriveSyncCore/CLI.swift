@@ -241,7 +241,8 @@ public enum CLI {
             var line = "  \(pair.name): \(pair.state.label), \(Format.count(pair.uploadedFiles)) files (\(Format.bytes(pair.uploadedBytes))) uploaded"
             if pair.removedFiles > 0 { line += ", \(pair.removedFiles) moved to _Replaced" }
             if let left = pair.remainingBytes, left > 0, let files = pair.remainingFiles {
-                line += ", \(Format.count(files)) files (\(Format.bytes(left))) left"
+                line += ", \(Format.count(files)) files (\(Format.bytes(left)))"
+                line += report.uploadComparisonComplete == false ? " found so far" : " left"
             }
             print(line)
             if let message = pair.message { print("    \(message)") }

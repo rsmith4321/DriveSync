@@ -91,7 +91,7 @@ struct PairOutcome {
     var errors: [String] = []
 }
 
-private enum CompareInterruption: LocalizedError {
+enum CompareInterruption: LocalizedError {
     case cancelled(TransferProgress), timeLimit(TransferProgress), rateLimited(TransferProgress)
 
     var errorDescription: String? {
@@ -443,23 +443,39 @@ public enum Engine {
         return outcome
     }
 
-    /// Counts what is still waiting to upload (a dry run), for the morning report.
+    /// Stream the copy decisions without retaining a file list or repeating a partially counted pass.
     static func remaining(_ pair: FolderPair, profile: Profile, mode: SyncMode? = nil, deadline: Date? = nil,
-                          control: @escaping () -> RunControl) throws -> Tally {
+                          control: @escaping () -> RunControl,
+                          progress: (Tally, TransferProgress) -> Void = { _, _ in }) throws -> Tally {
         try PairRules.validate(pair)
         try SourceCheck.verify(pair)
         let env = try environment(pair)
         var tally = Tally()
-        let args = ["copy", pair.source, target(pair), "--dry-run"] + commonArguments(profile, logLevel: "NOTICE")
+        var log = LogReader()
+        var unknownSize = false
+        let args = ["copy", pair.source, target(pair), "--dry-run", "--retries", "1"] + commonArguments(profile)
             + comparisonArguments(pair, mode: mode ?? pair.mode)
             + filterRules(for: pair).flatMap { ["--filter", $0] }
-        let result = try Rclone.stream(args, environment: env, control: control, onPauseChange: { _ in }, onRecord: { record in
+        let result = try Rclone.stream(args, environment: env, control: control, onPauseChange: { reason in
+            log.progress.paused = reason != nil
+            log.progress.pauseReason = reason
+            progress(tally, log.progress)
+        }, onRecord: { record in
+            let previous = log.progress.googleDriveLimit
+            log.observe(record)
             if record["skipped"] as? String == "copy" {
                 tally.files += 1
-                tally.bytes += (record["size"] as? NSNumber)?.int64Value ?? 0
+                if let size = (record["size"] as? NSNumber)?.int64Value, size >= 0 { tally.bytes += size }
+                else { unknownSize = true }
             }
+            if record["stats"] != nil || previous != log.progress.googleDriveLimit { progress(tally, log.progress) }
         }, deadline: deadline, stillValid: { try SourceCheck.verify(pair) })
-        guard result.status == 0, !result.cancelled, !result.timedOut else { throw fail("Couldn't count the remaining files.") }
+        log.finish()
+        progress(tally, log.progress)
+        if result.cancelled { throw CompareInterruption.cancelled(log.progress) }
+        if result.timedOut { throw CompareInterruption.timeLimit(log.progress) }
+        if result.status != 0, log.endedRateLimited { throw CompareInterruption.rateLimited(log.progress) }
+        guard result.status == 0, !unknownSize else { throw fail(log.diagnostic ?? "Couldn't count the remaining files.") }
         return tally
     }
 }

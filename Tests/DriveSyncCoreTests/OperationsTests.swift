@@ -40,6 +40,52 @@ struct OperationsTests {
         }
     }
 
+    @Test func comparesEveryPairBeforeFirstWrite() throws {
+        try withFixture { fixture in
+            var profile = try fixture.profile()
+            profile.pairs.append(try fixture.secondPair())
+            try fixture.save(profile)
+            let shim = try fixture.engine("""
+                for arg in "$@"; do
+                  if [ "$arg" = "--dry-run" ]; then exec "$DRIVESYNC_OPS_REAL_RCLONE" "$@"; fi
+                done
+                printf %s "$$" > "$DRIVESYNC_OPS_MARKER"
+                while [ ! -e "$DRIVESYNC_OPS_CONTINUE" ]; do /bin/sleep .05; done
+                exec "$DRIVESYNC_OPS_REAL_RCLONE" "$@"
+                """)
+            let worker = try fixture.start(["run", "--profile", profile.name], engine: shim)
+            defer { fixture.stopProcess(worker) }
+            try #require(fixture.wait { fixture.enginePID != nil })
+            let plan = try fixture.report()
+            #expect(plan.uploadComparisonComplete == true)
+            #expect(plan.remainingBytes == 8)
+            #expect(plan.remainingFiles == 2)
+            #expect(plan.uploadedBytes == 0)
+            #expect(!FileManager.default.fileExists(atPath: fixture.targetFile.path))
+            try Data().write(to: fixture.continueFile)
+            try #require(fixture.wait { !worker.isRunning })
+            #expect(try fixture.report().remainingBytes == 0)
+            #expect(try fixture.report().uploadedBytes == 8)
+        }
+    }
+
+    @Test func incompleteSecondComparisonLeavesBothDestinationsUntouched() throws {
+        try withFixture { fixture in
+            var profile = try fixture.profile()
+            var second = try fixture.secondPair()
+            second.source = fixture.root.appendingPathComponent("Unavailable").path
+            profile.pairs.append(second)
+            try fixture.save(profile)
+            #expect(try fixture.command(["run", "--profile", profile.name]) == 1)
+            let report = try fixture.report()
+            #expect(report.state == .failed)
+            #expect(report.uploadComparisonComplete == false)
+            #expect(report.remainingBytes == 4)
+            #expect(report.uploadedBytes == 0)
+            #expect(!FileManager.default.fileExists(atPath: fixture.targetFile.path))
+        }
+    }
+
     @Test func pendingWorkerReservesItsRunBeforeItAcquiresTheRunLock() throws {
         try withFixture { fixture in
             let profile = try fixture.profile()
@@ -69,6 +115,7 @@ struct OperationsTests {
                               to: "runtime/control-\(job.report.id.uuidString).json")
 
             let shim = try fixture.engine("""
+                for arg in "$@"; do [ "$arg" != "--dry-run" ] || exit 0; done
                 while [ "$#" -gt 1 ]; do
                   if [ "$1" = "--max-duration" ]; then
                     printf %s "${2%ms}" > "$DRIVESYNC_OPS_MARKER"
@@ -111,7 +158,7 @@ struct OperationsTests {
         }
     }
 
-    @Test func requestRateRetryBacksOffWithoutAnotherScanAndKeepsItsNotice() throws {
+    @Test func requestRateDuringComparisonBacksOffWithoutUploadingAndKeepsItsNotice() throws {
         try withFixture { fixture in
             var profile = try fixture.profile()
             profile.schedule.enabled = true
@@ -120,11 +167,11 @@ struct OperationsTests {
             let shim = try fixture.engine("""
                 for arg in "$@"; do
                   if [ "$arg" = "--dry-run" ]; then
-                    printf %s "$$" > "$DRIVESYNC_OPS_MARKER"
-                    exit 2
+                    printf '%s\n' '{"level":"error","msg":"googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded"}' >&2
+                    exit 1
                   fi
                 done
-                printf '%s\n' '{"level":"error","msg":"Failed to copy: googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded"}' >&2
+                printf %s "$$" > "$DRIVESYNC_OPS_MARKER"
                 exit 1
                 """)
             let firstStart = Date()
@@ -207,6 +254,7 @@ struct OperationsTests {
             profile.schedule.enabled = true
             try fixture.save(profile)
             let initialEngine = try fixture.engine("""
+                for arg in "$@"; do [ "$arg" != "--dry-run" ] || exit 0; done
                 printf '%s\n' '{"level":"info","msg":"Copied (new)","object":"2024/Nested/Completed.jpg","size":100,"time":"2026-12-02T11:40:04.12-05:00"}' >&2
                 printf '%s\n' '{"stats":{"bytes":500,"totalBytes":1600,"totalTransfers":3,"speed":120,"transferring":[{"name":"Still Uploading.jpg","bytes":150,"size":500}]}}' >&2
                 printf '%s\n' '{"level":"error","msg":"Failed to copy: googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded"}' >&2

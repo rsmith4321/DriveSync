@@ -334,6 +334,8 @@ public struct RunReport: Codable, Hashable, Identifiable, Sendable {
     public var message: String?
     public var resumeAt: Date?
     public var backupSettingsChanged: Bool?
+    /// Nil for runs recorded before the compare-first upload plan.
+    public var uploadComparisonComplete: Bool?
     public var selectedPairID: UUID?
     public var pairs: [PairReport]
     public var googleDriveLimit: GoogleDriveLimit? = nil
