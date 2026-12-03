@@ -43,13 +43,6 @@ struct FolderActivityDashboard: View {
                         .font(.caption).foregroundStyle(.secondary)
                     }
                     FolderTreeView(profile: profile, pairMenu: pairMenu)
-                    if let addFolder {
-                        Button(action: addFolder) {
-                            Label("Add Folder…", systemImage: "plus")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Back up another folder in this backup, on the same schedule")
-                    }
                 }
                 .padding(.top, 8)
             } label: {
@@ -57,6 +50,14 @@ struct FolderActivityDashboard: View {
                     Text("Folders").font(.headline)
                     Text(folderSummary).foregroundStyle(.secondary).monospacedDigit()
                     Spacer()
+                    if let addFolder {
+                        Button(action: addFolder) {
+                            Label("Add Folder…", systemImage: "plus")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .help("Back up another folder in this backup, on the same schedule")
+                    }
                     sizeActions
                 }
             }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- Add Folder… is now a highlighted button at the top of a backup's Folders list, next to Refresh Sizes, instead of below the list.
+
 ## 0.4.2
 
 - Add Folder is now on every backup's toolbar and below its Folders list, so more folders can go in the same backup and run on its schedule. Make a new backup only when you want a different schedule or options.
