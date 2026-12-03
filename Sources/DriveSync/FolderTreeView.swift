@@ -21,6 +21,8 @@ enum FolderCheck { case on, off, mixed }
 struct FolderTreeView: View {
     @Environment(AppModel.self) private var model
     let profile: Profile
+    /// The folder pair's own actions (compare, mode, edit, recover, remove), shown on its top row.
+    var pairMenu: (FolderPair) -> AnyView = { _ in AnyView(EmptyView()) }
 
     @State private var nodes: [FolderNode] = []
     @State private var sortOrder = [KeyPathComparator(\FolderNode.name, comparator: .localizedStandard)]
@@ -53,7 +55,7 @@ struct FolderTreeView: View {
                 TableColumn("Folder", value: \.name, comparator: .localizedStandard) { node in
                     LiveCell { nameCell(node) }
                 }
-                .width(min: 180, ideal: 300)
+                .width(min: 200, ideal: 320)
                 TableColumn("On Mac", value: \.macBytes) { node in
                     LiveCell { macCell(node) }
                 }
@@ -69,10 +71,12 @@ struct FolderTreeView: View {
                 TableColumn("Difference") { node in
                     LiveCell { statusCell(node) }
                 }
-                .width(min: 120, ideal: 190)
+                .width(min: 110, ideal: 150)
             }
             .contextMenu(forSelectionType: String.self) { ids in
-                if let id = ids.first, let node = find(id), let pair = pair(node.pairID) {
+                if let id = ids.first, let node = find(id), let pair = pair(node.pairID), node.path.isEmpty {
+                    pairMenu(pair)
+                } else if let id = ids.first, let node = find(id), let pair = pair(node.pairID) {
                     Button("Show in Finder") {
                         let path = node.path.isEmpty ? pair.source : pair.source + "/" + node.path
                         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
@@ -119,8 +123,44 @@ struct FolderTreeView: View {
                 .lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(state == .off ? .secondary : .primary)
                 .fontWeight(node.path.isEmpty ? .semibold : .regular)
+                .layoutPriority(1)
+            if let pair, node.path.isEmpty {
+                pairSummary(pair)
+                Spacer(minLength: 4)
+                Menu {
+                    pairMenu(pair)
+                } label: {
+                    Label("Folder Pair Actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Compare, back up, change mode, edit, recover versions, or remove this folder pair")
+            }
         }
-        .help(node.path.isEmpty ? (pair?.source ?? node.name) : node.path)
+        .help(node.path.isEmpty ? (pair.map { "\($0.source) → \($0.remote): \($0.destination)" } ?? node.name) : node.path)
+    }
+
+    /// Where the pair goes on Drive, and a badge when it mirrors instead of only adding.
+    private func pairSummary(_ pair: FolderPair) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: pair.mode == .mirror ? "equal" : "arrow.right")
+                .font(.caption.weight(.semibold))
+                .accessibilityLabel(pair.mode == .mirror ? "mirrors to" : "uploads to")
+            Image(systemName: "icloud.fill").iconTint(.drive).font(.caption)
+                .accessibilityHidden(true)
+            Text(pair.destination)
+                .lineLimit(1).truncationMode(.middle)
+            if pair.mode == .mirror {
+                Text("Mirror")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(.quaternary, in: Capsule())
+                    .help(pair.mode.explanation)
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
     }
 
     private func macCell(_ node: FolderNode) -> some View {

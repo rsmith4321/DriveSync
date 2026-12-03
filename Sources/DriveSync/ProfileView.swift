@@ -69,8 +69,7 @@ struct ProfileView: View {
                             LastTransferSummaryCard(report: previous)
                                 .padding([.horizontal, .top], 16)
                         }
-                        pairsSection
-                        FolderActivityDashboard(profile: profile)
+                        FolderActivityDashboard(profile: profile, pairMenu: { AnyView(pairMenu($0)) })
                             .padding(.horizontal, 16)
                     }
                     .padding(.bottom, 16)
@@ -175,59 +174,6 @@ struct ProfileView: View {
     }
 
     // MARK: Pairs
-
-    private var pairsSection: some View {
-        let live = model.liveReport(for: profile.id)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Folder Pairs").font(.headline)
-                Spacer()
-                Button {
-                    editingPair = newPair()
-                } label: {
-                    Label("Add", systemImage: "plus")
-                }
-                .controlSize(.small)
-                .disabled(model.connections.isEmpty)
-            }
-            .padding(.horizontal, 16)
-
-            List(selection: $selectedPair) {
-                ForEach(profile.pairs) { pair in
-                    PairRow(pair: pair,
-                            report: live?.pairs.first { $0.id == pair.id },
-                            run: live,
-                            compare: model.compares[pair.id],
-                            onMode: { requestMode($0, for: pair) }) {
-                        Menu {
-                            pairMenu(pair)
-                        } label: {
-                            Label("Folder Pair Actions", systemImage: "ellipsis.circle")
-                                .labelStyle(.iconOnly)
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .help("Compare, edit, recover versions, or remove this pair")
-                    }
-                    .tag(pair.id)
-                }
-            }
-            .listStyle(.inset)
-            .alternatingRowBackgrounds(.disabled)
-            .scrollContentBackground(.hidden)
-            .frame(height: CGFloat(min(profile.pairs.count, 4)) * 62 + 12)
-            .contextMenu(forSelectionType: UUID.self) { ids in
-                if let id = ids.first, let pair = profile.pairs.first(where: { $0.id == id }) {
-                    pairMenu(pair)
-                }
-            } primaryAction: { ids in
-                if let id = ids.first { editingPair = profile.pairs.first { $0.id == id } }
-            }
-        }
-        .padding(.top, 12)
-        .padding(.bottom, 6)
-    }
 
     @ViewBuilder
     private func pairMenu(_ pair: FolderPair) -> some View {
@@ -383,98 +329,6 @@ struct IconTile: View {
                 .background(tone.tileColor, in: RoundedRectangle(cornerRadius: size * 0.24))
         } else {
             glyph
-        }
-    }
-}
-
-struct PairRow<Actions: View>: View {
-    let pair: FolderPair
-    let report: PairReport?
-    let run: RunReport?
-    let compare: CompareState?
-    let onMode: (SyncMode) -> Void
-    @ViewBuilder var actions: () -> Actions
-
-    var body: some View {
-        HStack(spacing: 12) {
-            endpoint(tile: IconTile(symbol: "folder.fill", tone: .mac), title: pair.displayName,
-                     detail: (pair.source as NSString).abbreviatingWithTildeInPath)
-            Image(systemName: pair.mode == .mirror ? "equal" : "arrow.right")
-                .font(.body.weight(.semibold))
-                .iconTint(pair.mode == .mirror ? .change : .mac)
-                .frame(width: 18)
-                .accessibilityLabel(pair.mode == .mirror ? "mirrors to" : "uploads to")
-            endpoint(tile: IconTile(symbol: "icloud.fill", tone: .drive),
-                     title: pair.destination.split(separator: "/").last.map(String.init) ?? pair.destination,
-                     detail: "\(pair.remote) · \(pair.destination)")
-            Spacer(minLength: 8)
-            status
-            Picker("Mode", selection: Binding(get: { pair.mode }, set: onMode)) {
-                ForEach(SyncMode.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .help(pair.mode.explanation)
-            actions()
-        }
-        .padding(.vertical, 6)
-    }
-
-    private func endpoint(tile: IconTile, title: String, detail: String) -> some View {
-        HStack(spacing: 9) {
-            tile
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).fontWeight(.medium).lineLimit(1)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
-        }
-        .frame(minWidth: 150, idealWidth: 240, maxWidth: 260, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var status: some View {
-        if let report, let run, run.state == .quota {
-            let status = FolderPairRunStatus(pair: report, in: run)
-            Text(status.label).foregroundStyle(color(status.state))
-        } else if let report, report.state.isActive {
-            // The status card shows the backup's progress; a per-batch bar here would disagree with it.
-            Text(report.state.label).foregroundStyle(.secondary)
-        } else if case .running = compare {
-            ProgressView().controlSize(.small)
-        } else if case .done(let result) = compare {
-            let upload = result.tallies.upload
-            if pair.mode == .mirror && !result.mirrorReady {
-                Label("Mirror needs review", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-            } else if !result.hasUpdates && pair.mode == .update && result.tallies.newerOnDrive.files > 0 {
-                Text("\(result.tallies.newerOnDrive.files.formatted()) newer on Drive")
-                    .foregroundStyle(.secondary)
-            } else if !result.hasUpdates && (pair.mode == .update || result.removals.isEmpty) {
-                Label("Up to date", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-            } else {
-                VStack(alignment: .trailing, spacing: 1) {
-                    if upload.files > 0 {
-                        Text("\(Format.count(upload.files)) to upload · \(Format.bytes(upload.bytes))")
-                    }
-                    if result.pendingFolderCreations > 0 {
-                        Text("\(result.pendingFolderCreations.formatted()) folders to create")
-                    }
-                    if pair.mode == .mirror && !result.removals.isEmpty {
-                        Text("\(Format.count(Int64(result.removals.count))) to remove")
-                    }
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-            }
-        } else if !pair.includeSubfolders.isEmpty || !pair.excludedSubfolders.isEmpty {
-            let selected = pair.includeSubfolders.isEmpty ? "Whole folder" : "\(pair.includeSubfolders.count) selected"
-            let excluded = pair.excludedSubfolders.isEmpty ? "" : " · \(pair.excludedSubfolders.count) excluded"
-            Text(selected + excluded)
-                .font(.callout)
-                .foregroundStyle(.secondary)
         }
     }
 }
