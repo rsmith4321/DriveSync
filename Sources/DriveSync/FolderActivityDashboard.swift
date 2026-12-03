@@ -8,13 +8,21 @@ struct FolderActivityDashboard: View {
     private var inventory: FolderSizeInventory? { model.folderSizeInventory(for: profile.id) }
 
     @State private var showFolders = true
+    @State private var showAllUploads = false
 
     var body: some View {
         let live = model.liveReport(for: profile.id)
-        let finished = model.lastFinishedReport(for: profile.id)
+        let active = live?.pairs
+            .filter { $0.state == .running }
+            .flatMap { pair in pair.currentUploads.map { (pair: pair, file: $0) } }
+            // The file with the most left to send leads, rather than one that is just finishing.
+            .sorted { ($0.file.size - $0.file.bytes) > ($1.file.size - $1.file.bytes) } ?? []
+        let finished = recentUploads(live: live, finished: model.lastFinishedReport(for: profile.id))
         VStack(alignment: .leading, spacing: 14) {
-            recentTransfers(live: live, finished: finished)
-            Divider()
+            if !active.isEmpty || !finished.isEmpty {
+                uploads(active, finished: finished)
+                Divider()
+            }
             DisclosureGroup(isExpanded: $showFolders) {
                 VStack(alignment: .leading, spacing: 8) {
                     if inventory?.isRefreshing == true {
@@ -77,60 +85,61 @@ struct FolderActivityDashboard: View {
         }
     }
 
-    private func recentTransfers(live: RunReport?, finished: RunReport?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            let active = live?.pairs
-                .filter { $0.state == .running }
-                .flatMap { pair in pair.currentUploads.map { (pair: pair, file: $0) } } ?? []
-            if !active.isEmpty {
-                transferHeading("Uploading now", symbol: "arrow.up.circle.fill", tone: .mac)
-                ForEach(Array(active.prefix(5).enumerated()), id: \.offset) { _, item in
-                    HStack {
-                        transferName(item.file.name, pair: item.pair.name)
-                        Spacer()
-                        if item.file.size > 0 {
-                            Text(byteLabel(item.file.size)).monospacedDigit().foregroundStyle(.secondary)
+    /// One list: the file uploading now (others uploading alongside it behind "more"), then the
+    /// files that just finished, ticked.
+    private func uploads(_ active: [(pair: PairReport, file: CurrentFile)], finished: [RecentUpload]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let first = active.first {
+                HStack(spacing: 8) {
+                    uploadIcon("arrow.up.circle.fill", tone: .mac, label: "Uploading")
+                    uploadRow(first)
+                    if active.count > 1 {
+                        Button {
+                            withAnimation(.snappy) { showAllUploads.toggle() }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text(showAllUploads ? "Show less" : "\(active.count - 1) more")
+                                Image(systemName: "chevron.down")
+                                    .rotationEffect(.degrees(showAllUploads ? 180 : 0))
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                        .help(showAllUploads ? "Show one upload" : "Show every file uploading now")
+                    }
+                }
+                if showAllUploads {
+                    ForEach(Array(active.dropFirst().enumerated()), id: \.offset) { _, item in
+                        HStack(spacing: 8) {
+                            uploadIcon("arrow.up.circle", tone: .mac, label: "Uploading")
+                            uploadRow(item)
                         }
                     }
-                    .font(.callout)
-                }
-                if active.count > 5 {
-                    Text("\(active.count - 5) more active").font(.caption).foregroundStyle(.secondary)
+                    .transition(.opacity)
                 }
             }
-
-            transferHeading("Recently uploaded", symbol: "checkmark.circle.fill", tone: .drive)
-            let recent = recentUploads(live: live, finished: finished)
-            if recent.isEmpty {
-                Text("No completed uploads recorded yet.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(recent.prefix(5)) { upload in
-                    HStack {
-                        transferName(upload.relativePath, pair: profile.pairs.first { $0.id == upload.pairID }?.displayName)
-                        Spacer()
-                        if let size = upload.size {
-                            Text(byteLabel(size)).monospacedDigit()
-                        }
+            ForEach(finished.prefix(active.isEmpty ? 5 : 4)) { upload in
+                HStack(spacing: 8) {
+                    uploadIcon("checkmark.circle.fill", tone: .drive, label: "Uploaded")
+                    transferName(upload.relativePath, pair: profile.pairs.first { $0.id == upload.pairID }?.displayName)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Group {
+                        if let size = upload.size { Text(byteLabel(size)) }
                         if let date = upload.completedAt {
-                            Text(date.formatted(date: .abbreviated, time: .shortened))
+                            Text(date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated,
+                                                time: .shortened))
                         }
                     }
-                    .font(.callout)
+                    .monospacedDigit().foregroundStyle(.secondary)
                 }
             }
         }
+        .font(.callout)
     }
 
-    private func transferHeading(_ title: String, symbol: String, tone: IconTone) -> some View {
-        Label {
-            Text(title)
-        } icon: {
-            Image(systemName: symbol).iconTint(tone)
-        }
-        .font(.subheadline.weight(.semibold))
-        .accessibilityAddTraits(.isHeader)
+    private func uploadIcon(_ symbol: String, tone: IconTone, label: String) -> some View {
+        Image(systemName: symbol).iconTint(tone).frame(width: 16).accessibilityLabel(label)
     }
 
     private func recentUploads(live: RunReport?, finished: RunReport?) -> [RecentUpload] {
@@ -139,6 +148,17 @@ struct FolderActivityDashboard: View {
         let recent = (live?.recentUploads ?? []) + prior.flatMap(\.recentUploads)
         var seen = Set<UUID>()
         return Array(recent.filter { seen.insert($0.id).inserted }.prefix(5))
+    }
+
+    private func uploadRow(_ item: (pair: PairReport, file: CurrentFile)) -> some View {
+        HStack {
+            transferName(item.file.name, pair: item.pair.name)
+            Spacer()
+            if item.file.size > 0 {
+                Text("\(item.file.percentage)% of \(byteLabel(item.file.size))")
+                    .monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func transferName(_ path: String, pair: String?) -> some View {

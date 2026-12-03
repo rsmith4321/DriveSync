@@ -5,6 +5,7 @@
 - Google Drive is measured automatically after the Mac sizes, and again when the measurement is more than six hours old, so every folder in the tree shows its size on the Mac and on Google Drive side by side. Refresh Sizes still measures both on demand.
 - An arrow between the two sizes shows each folder's state: animated chevrons while files are uploading into that folder, a plain arrow when something is left to send, and a faint one when the folder matches. With Reduce Motion on, the arrow stays still.
 - The Status column is now **Difference**: how much is left to upload (and how many files), Matches, or Not included. During a backup the Drive size and difference update as files arrive.
+- Uploads are one short list: the file uploading now with how far along it is (a **more** button shows the other files uploading at the same time), then the files that just finished, ticked. The separate Uploading now and Recently uploaded headings are gone.
 - A size measurement that is still running stops when DriveSync quits, instead of finishing in the background.
 
 ## 0.3.7

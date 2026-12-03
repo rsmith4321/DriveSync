@@ -224,8 +224,9 @@ struct FolderTreeView: View {
             let left = ledger.left(in: node.path)
             let asOf = "Counted from the backup's compare on \(ledger.comparedAt.formatted(date: .abbreviated, time: .shortened)); goes down as files upload."
             if left.files > 0 {
-                return Status(text: "\(Format.bytes(left.bytes)) to go · \(left.files.formatted()) \(left.files == 1 ? "file" : "files")",
-                              symbol: uploading ? "arrow.up.circle.fill" : "clock", tone: uploading ? .mac : .change, help: asOf)
+                return Status(text: "\(Format.bytes(left.bytes)) to go",
+                              symbol: uploading ? "arrow.up.circle.fill" : "clock", tone: uploading ? .mac : .change,
+                              help: "\(left.files.formatted()) \(left.files == 1 ? "file" : "files") to go. " + asOf)
             }
             return Status(text: "Backed up", symbol: "checkmark.circle.fill", tone: .drive, help: asOf)
         }
@@ -237,9 +238,10 @@ struct FolderTreeView: View {
         let driveFiles = sizes?.driveFiles ?? 0
         let help = "From the last size measurements. The next backup's compare gives an exact count."
         if mac > drive {
-            var text = "\(Format.bytes(mac - drive)) to go"
-            if check(node, pair: pair) == .on, macFiles > driveFiles { text += " · \((macFiles - driveFiles).formatted()) files" }
-            return Status(text: text, symbol: uploading ? "arrow.up.circle.fill" : "clock", tone: uploading ? .mac : .change, help: help)
+            var detail = ""
+            if check(node, pair: pair) == .on, macFiles > driveFiles { detail = "About \((macFiles - driveFiles).formatted()) files to go. " }
+            return Status(text: "\(Format.bytes(mac - drive)) to go", symbol: uploading ? "arrow.up.circle.fill" : "clock",
+                          tone: uploading ? .mac : .change, help: detail + help)
         }
         if drive > mac, check(node, pair: pair) == .on, drive - mac > max(mac / 100, 1_000_000) {
             return Status(text: "Matches · \(Format.bytes(drive - mac)) more on Drive", symbol: "checkmark.circle.fill", tone: .drive,
