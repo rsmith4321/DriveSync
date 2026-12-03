@@ -247,7 +247,7 @@ public enum CLI {
         }
         for pair in report.pairs {
             var line = "  \(pair.name): \(pair.state.label), \(Format.count(pair.uploadedFiles)) files (\(Format.bytes(pair.uploadedBytes))) uploaded"
-            if pair.removedFiles > 0 { line += ", \(pair.removedFiles) moved to _Replaced" }
+            if pair.removedFiles > 0 { line += ", \(pair.removedFiles) moved to Drive's Trash" }
             if let left = pair.remainingBytes, left > 0, let files = pair.remainingFiles {
                 line += ", \(Format.count(files)) files (\(Format.bytes(left)))"
                 line += report.uploadComparisonComplete == false ? " found so far" : " left"

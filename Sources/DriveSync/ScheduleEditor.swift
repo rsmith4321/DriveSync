@@ -17,6 +17,10 @@ struct ScheduleEditor: View {
     @State private var chunk = 64
     @State private var cliPath: String?
     @State private var showAdvanced = false
+    /// nil while the folders use different modes and nothing has been picked.
+    @State private var mode: SyncMode?
+    @State private var confirmMirror = false
+    @State private var pendingPairSave: PairSettingsSaveWarning?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,6 +28,10 @@ struct ScheduleEditor: View {
                                 symbol: "slider.horizontal.3", tone: .mac)
             Divider()
             Form {
+                if !profile.pairs.isEmpty {
+                    modeSection
+                }
+
                 Section {
                     Toggle("Back up every night", isOn: $schedule.enabled)
                         .disabled(profile.pairs.isEmpty && !schedule.enabled)
@@ -45,7 +53,7 @@ struct ScheduleEditor: View {
                         }
                     }
                 } footer: {
-                    Text("Runs with the app closed, through ShootCal Backup's background item in System Settings → General → Login Items. If the Mac is asleep at that time, the backup starts when it wakes. Each folder runs in its own mode (Update or Mirror).")
+                    Text("Runs with the app closed, through ShootCal Backup's background item in System Settings → General → Login Items. If the Mac is asleep at that time, the backup starts when it wakes.")
                         .foregroundStyle(.secondary)
                 }
 
@@ -137,6 +145,12 @@ struct ScheduleEditor: View {
         }
         .frame(width: 600, height: 640)
         .sheetAlert(model)
+        .confirmPairSettingsSave($pendingPairSave)
+        .confirmationDialog("Use Mirror for every folder in “\(profile.name)”?", isPresented: $confirmMirror) {
+            Button("Use Mirror", role: .destructive) { commit() }
+        } message: {
+            Text(SyncMode.mirror.explanation)
+        }
         .onAppear {
             schedule = profile.schedule
             time = Calendar.current.date(bySettingHour: schedule.hour, minute: schedule.minute, second: 0, of: Date()) ?? Date()
@@ -146,7 +160,38 @@ struct ScheduleEditor: View {
             transfers = profile.transfers
             chunk = profile.chunkSizeMB
             cliPath = Scheduler.installedCLI?.path
+            let modes = Set(profile.pairs.map(\.mode))
+            mode = modes.count == 1 ? modes.first : nil
         }
+    }
+
+    private var modeSection: some View {
+        Section {
+            Picker("Mode", selection: $mode) {
+                ForEach(SyncMode.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Label {
+                Text(mode?.explanation ?? mixedSummary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: mode == .mirror ? "exclamationmark.triangle.fill" : (mode == nil ? "square.split.2x1" : "checkmark.shield.fill"))
+                    .iconTint(mode == .mirror ? .warning : .drive)
+            }
+            .font(.callout)
+        } header: {
+            Text("Mode")
+        } footer: {
+            Text("Applies to every folder in this backup. Use Compare to see what a run would upload or remove before it runs.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var mixedSummary: String {
+        let mirrors = profile.pairs.filter { $0.mode == .mirror }.count
+        let updates = profile.pairs.count - mirrors
+        return "Folders in this backup use different modes (\(updates) Update, \(mirrors) Mirror). Pick one to use it for every folder."
     }
 
     private func installCLI() {
@@ -158,6 +203,14 @@ struct ScheduleEditor: View {
     }
 
     private func save() {
+        if mode == .mirror, profile.pairs.contains(where: { $0.mode != .mirror }) {
+            confirmMirror = true
+        } else {
+            commit()
+        }
+    }
+
+    private func commit() {
         var copy = profile
         let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
         schedule.hour = parts.hour ?? 3
@@ -167,6 +220,9 @@ struct ScheduleEditor: View {
         copy.notify = notify
         copy.transfers = transfers
         copy.chunkSizeMB = chunk
-        if model.save(copy) { dismiss() }
+        if let mode {
+            for index in copy.pairs.indices { copy.pairs[index].mode = mode }
+        }
+        model.savePairChanges(copy, onWarning: { pendingPairSave = $0 }, onSaved: { dismiss() })
     }
 }

@@ -30,8 +30,8 @@
       "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "macOS 14 or later on Apple silicon",
-      "softwareVersion": "0.4.3",
-      "downloadUrl": "https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.3/ShootCal-Backup-0.4.3-Apple-Silicon.zip",
+      "softwareVersion": "0.4.4",
+      "downloadUrl": "https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.4/ShootCal-Backup-0.4.4-Apple-Silicon.zip",
       "author": {"@type": "Organization", "name": "ShootCal", "url": "https://shootcal.com/"}
     }
   </script>
@@ -55,7 +55,7 @@
           <span aria-hidden="true" class="theme-moon">☾</span>
           <span aria-hidden="true" class="theme-sun">☀</span>
         </button>
-        <a class="button button-primary button-small" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.3/ShootCal-Backup-0.4.3-Apple-Silicon.zip">Download</a>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.4/ShootCal-Backup-0.4.4-Apple-Silicon.zip">Download</a>
       </div>
     </div>
   </header>
@@ -69,10 +69,10 @@
           <p class="lead">See what will change before you upload. Keep extra files in Drive with Update, or use Mirror to keep the Drive backup in step with your Mac.</p>
           <p class="lead">Free, with no account. From the makers of <a href="https://shootcal.com/">ShootCal</a>.</p>
           <div class="actions">
-            <a class="button button-primary" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.3/ShootCal-Backup-0.4.3-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+            <a class="button button-primary" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.4/ShootCal-Backup-0.4.4-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
             <a class="button button-secondary" href="/setup/">Setup guide</a>
           </div>
-          <p class="requirements">Apple silicon · macOS 14 or later · Version 0.4.3</p>
+          <p class="requirements">Apple silicon · macOS 14 or later · Version 0.4.4</p>
         </div>
         <figure class="hero-figure">
           <a class="app-shot" href="/assets/folder-activity.webp" aria-label="Open the larger ShootCal Backup Folder Activity screenshot">
@@ -115,7 +115,7 @@
       <div class="container">
         <div class="section-heading">
           <h2>Choose what happens in Drive.</h2>
-          <p class="lead">Set Update or Mirror for each folder.</p>
+          <p class="lead">Set Update or Mirror for a whole backup in Options, or for one folder.</p>
         </div>
         <div class="grid mode-grid">
           <article class="card mode-card">
@@ -127,7 +127,7 @@
           <article class="card mode-card">
             <span class="feature-icon icon-mirror" aria-hidden="true">=</span>
             <h3>Mirror</h3>
-            <p>Make the active Drive folder follow the Mac folder. Mirror replaces differing Drive copies and moves Drive-only files into <code>_Replaced</code> for recovery.</p>
+            <p>Make the Drive folder match the Mac folder. Be careful: any file in the Drive folder that isn't on the Mac goes to Google Drive's Trash, including files you added in Drive. You can restore it from the Trash for 30 days.</p>
             <p class="mode-note">Use Mirror when the Mac folder is the source of truth.</p>
           </article>
         </div>
@@ -180,7 +180,7 @@
         <div class="faq">
           <details>
             <summary>Which Macs can run it?</summary>
-            <p>ShootCal Backup 0.4.3 runs on Apple silicon Macs with macOS 14 or later. Check <strong>Apple menu → About This Mac</strong> for your Mac’s chip and macOS version.</p>
+            <p>ShootCal Backup 0.4.4 runs on Apple silicon Macs with macOS 14 or later. Check <strong>Apple menu → About This Mac</strong> for your Mac’s chip and macOS version.</p>
           </details>
           <details>
             <summary>Do I need to set up Google API access?</summary>
@@ -196,7 +196,7 @@
           </details>
           <details>
             <summary>What checks apply before Mirror removes files?</summary>
-            <p>ShootCal Backup holds removals when the included source appears empty. Unattended runs with more than 1,000 proposed removals require a Compare review. Mirror caps removals at 10,000 per pair and leaves Drive-only empty folders in place.</p>
+            <p>ShootCal Backup holds removals when the included source appears empty. Unattended runs with more than 1,000 proposed removals require a Compare review. Mirror caps removals at 10,000 per folder, moves removed files to Google Drive's Trash rather than deleting them, and leaves Drive-only empty folders in place.</p>
           </details>
           <details>
             <summary>What is Google Drive’s daily upload limit?</summary>
@@ -217,8 +217,8 @@
           <p>Apple silicon · macOS 14 or later</p>
         </div>
         <div class="actions">
-          <a class="button button-primary" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.3/ShootCal-Backup-0.4.3-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
-          <a class="button button-secondary" href="https://github.com/rsmith4321/ShootCal-Backup/releases/tag/v0.4.3">Release notes</a>
+          <a class="button button-primary" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.4/ShootCal-Backup-0.4.4-Apple-Silicon.zip">Download for Mac <span aria-hidden="true">↓</span></a>
+          <a class="button button-secondary" href="https://github.com/rsmith4321/ShootCal-Backup/releases/tag/v0.4.4">Release notes</a>
         </div>
       </div>
     </section>

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4
+
+- Options has a Mode switch (Update or Mirror) for the whole backup, and the backup's subtitle shows which mode it uses. Each folder's menu can still set its own.
+- Mirror now moves files that aren't on the Mac to Google Drive's Trash instead of a `_Replaced` folder, so they don't use up space forever and can be restored at drive.google.com until Google empties the Trash after 30 days. Older copies of files Mirror or Update replaces still go to Recover Versions.
+- Switching to Mirror warns that it removes any file in the Drive folders that isn't in the Mac folders, including files added in Drive.
+
 ## 0.4.3
 
 - Add Folder… is now a highlighted button at the top of a backup's Folders list, next to Refresh Sizes, instead of below the list.

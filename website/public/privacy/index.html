@@ -32,7 +32,7 @@
           <span aria-hidden="true" class="theme-moon">☾</span>
           <span aria-hidden="true" class="theme-sun">☀</span>
         </button>
-        <a class="button button-primary button-small" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.3/ShootCal-Backup-0.4.3-Apple-Silicon.zip">Download</a>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.4/ShootCal-Backup-0.4.4-Apple-Silicon.zip">Download</a>
       </div>
     </div>
   </header>
@@ -64,7 +64,7 @@
             <li><strong>Quick setup with ShootCal</strong> uses ShootCal’s Google client with the <code>drive.file</code> permission. ShootCal Backup can see and change only the files and folders it creates. It can’t see anything else in your Drive.</li>
             <li><strong>Your own Google API client</strong> uses a client in your own Google Cloud project, with the permission you pick: the same limited access, or full Drive access so it can back up into folders that already exist.</li>
           </ul>
-          <p>It uses that access only to list, upload, compare and move files in the backup folders you set up, and to show folder sizes. In Mirror mode, files that no longer exist on your Mac are moved to a <code>_Replaced</code> folder in Drive so you can recover them.</p>
+          <p>It uses that access only to list, upload, compare and move files in the backup folders you set up, and to show folder sizes. In Mirror mode, files that no longer exist on your Mac are moved to Google Drive's Trash, where you can restore them until Google empties it.</p>
         </section>
         <section id="stored"><h2>What it stores</h2>
           <p>Your backups, history and folder sizes are kept on your Mac in <code>~/Library/Application Support/ShootCal Backup</code>. Google sign-in tokens and any client secret are kept in your macOS login Keychain, never in a file.</p>

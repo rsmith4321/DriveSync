@@ -417,10 +417,7 @@ public enum Engine {
         for path in removals { data.append(Data(path.utf8)); data.append(0) }
         try data.write(to: list)
         let first = outcome
-        let syncArgs = ["sync", pair.source, target(pair), "--files-from0", list.path, "--delete-after",
-                        "--disable", "CanHaveEmptyDirectories",
-                        "--max-delete", String(removals.count), "--backup-dir", backup] + commonArguments(profile)
-            + comparisonArguments(pair, mode: .mirror)
+        let syncArgs = removalArguments(pair, profile: profile, list: list.path, count: removals.count)
         var second = try step(syncArgs, env: env, pair: pair, deadline: deadline, control: control, copied: copied) { next in
             progress(first.progress.adding(next))
         }
@@ -430,6 +427,15 @@ public enum Engine {
         second.errors = first.errors + second.errors
         outcome = second
         return outcome
+    }
+
+    /// Mirror's removal stage. Files gone from the Mac go to Google Drive's Trash, where the person can
+    /// restore them from drive.google.com (Google empties the Trash after 30 days). The flag outranks a
+    /// connection's own `use_trash` setting, so an imported remote can't turn this into a permanent delete.
+    static func removalArguments(_ pair: FolderPair, profile: Profile, list: String, count: Int) -> [String] {
+        ["sync", pair.source, target(pair), "--files-from0", list, "--delete-after",
+         "--disable", "CanHaveEmptyDirectories", "--max-delete", String(count), "--drive-use-trash=true"]
+            + commonArguments(profile) + comparisonArguments(pair, mode: .mirror)
     }
 
     private static func step(_ args: [String], env: [String: String], pair: FolderPair,

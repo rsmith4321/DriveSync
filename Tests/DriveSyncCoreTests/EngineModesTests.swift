@@ -12,7 +12,7 @@ extension EngineTests {
         )
     }
 
-    @Test func mirrorArchivesFilesWithoutPruningTheirDriveFolders() throws {
+    @Test func mirrorRemovesFilesWithoutPruningTheirDriveFolders() throws {
         let (profile, pair) = try makePair()
         let gone = "obsolete/nested/gone.jpg"
         let excludedSibling = "excluded/.DS_Store"
@@ -43,10 +43,23 @@ extension EngineTests {
         #expect(outcome.removedFiles == 3)
         #expect(manager.fileExists(atPath: destinationFolder.appendingPathComponent("obsolete/nested").path))
         #expect(!manager.fileExists(atPath: destinationFolder.appendingPathComponent(gone).path))
-        #expect(try contentsOfVersions(gone) == ["previous Drive contents"])
+        // On Drive the removal goes to the Trash. Removed files are not kept as versions.
+        #expect(try contentsOfVersions(gone).isEmpty)
         #expect(try String(contentsOf: destinationFolder.appendingPathComponent(excludedSibling), encoding: .utf8) == "excluded sibling")
         #expect(try String(contentsOf: destinationFolder.appendingPathComponent(lateSibling), encoding: .utf8) == "unreviewed sibling")
         #expect(try String(contentsOf: destinationFolder.appendingPathComponent(reappeared), encoding: .utf8) == "photo returned to Mac before removal")
+    }
+
+    /// Mirror's removals go to Google Drive's Trash, even when a connection was imported with use_trash off.
+    @Test func mirrorRemovalStageUsesDriveTrash() throws {
+        let (profile, pair) = try makePair()
+        let args = Engine.removalArguments(pair, profile: profile, list: "/tmp/list", count: 3)
+        #expect(args.first == "sync")
+        #expect(args.contains("--drive-use-trash=true"))
+        #expect(!args.contains("--backup-dir"))
+        #expect(args.contains("--files-from0"))
+        let cap = try #require(args.firstIndex(of: "--max-delete"))
+        #expect(args[args.index(after: cap)] == "3")
     }
 
     @Test func updatePreservesNewerDriveCopiesAndCompareShowsWhy() throws {
@@ -100,7 +113,7 @@ extension EngineTests {
         #expect(outcome.removedFiles == 1)
         #expect(try String(contentsOf: destinationFolder.appendingPathComponent("photo.jpg"), encoding: .utf8) == "local")
         #expect(try contentsOfVersions("photo.jpg") == ["newer on Drive"])
-        #expect(try contentsOfVersions("obsolete.jpg") == ["remote only"])
+        #expect(try contentsOfVersions("obsolete.jpg").isEmpty)
     }
 
     @Test func checksumDetectsDifferentContentsWhenSizeAndTimeMatch() throws {

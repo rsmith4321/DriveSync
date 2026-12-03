@@ -116,7 +116,7 @@ struct EngineTests {
         #expect(FileManager.default.fileExists(atPath: empty, isDirectory: &isDir) && isDir.boolValue)
     }
 
-    @Test func mirrorRemovesOnlyTheReviewedFilesIntoReplaced() throws {
+    @Test func mirrorRemovesOnlyTheReviewedFiles() throws {
         try seed()
         let (profile, pair) = try makePair()
         let preview = try Engine.compare(pair, profile: profile)
@@ -133,10 +133,10 @@ struct EngineTests {
         #expect(outcome.removedFiles == 2)
         let remote = drive.appendingPathComponent("Archive/Photos")
         #expect(!FileManager.default.fileExists(atPath: remote.appendingPathComponent("2019/deleted.jpg").path))
-        #expect(try contentsOfVersions("2019/deleted.jpg") == ["gone"])
+        #expect(try contentsOfVersions("2019/deleted.jpg").isEmpty)
     }
 
-    @Test func mirrorModeRunsUnattendedAndMovesRemovalsToReplaced() throws {
+    @Test func mirrorModeRunsUnattendedAndRemovesFilesGoneFromTheMac() throws {
         try seed()
         var (profile, pair) = try makePair()
         pair.mode = .mirror
@@ -148,7 +148,7 @@ struct EngineTests {
         let remote = drive.appendingPathComponent("Archive/Photos")
         #expect(!FileManager.default.fileExists(atPath: remote.appendingPathComponent("2019/deleted.jpg").path))
         #expect(FileManager.default.fileExists(atPath: remote.appendingPathComponent("2020/new.jpg").path))
-        #expect(try contentsOfVersions("2019/deleted.jpg") == ["gone"])
+        #expect(try contentsOfVersions("2019/deleted.jpg").isEmpty)
     }
 
     @Test func unattendedMirrorHoldsBackRemovalsWhenTheSourceLooksEmpty() throws {

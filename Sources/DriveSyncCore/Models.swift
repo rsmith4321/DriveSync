@@ -2,7 +2,7 @@ import Foundation
 
 /// Update uploads additions and local changes while protecting newer Drive edits.
 /// Mirror also makes Drive match the Mac: files gone from the Mac are moved
-/// out of the Drive folder into `_Replaced`, never deleted outright.
+/// to Google Drive's Trash, never deleted outright.
 public enum SyncMode: String, Codable, Sendable, CaseIterable {
     case update, mirror
 

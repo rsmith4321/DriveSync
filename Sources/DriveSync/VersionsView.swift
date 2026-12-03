@@ -57,7 +57,7 @@ struct VersionsView: View {
             } else if items.isEmpty {
                 ContentUnavailableView(snapshots.isEmpty ? "No versions yet" : "No files in this folder",
                                        systemImage: "clock.arrow.circlepath",
-                                       description: Text("Replaced files and Mirror removals appear here."))
+                                       description: Text("Older copies of replaced files appear here. Files Mirror removes go to Google Drive's Trash."))
             } else {
                 List(items) { item in
                     HStack {

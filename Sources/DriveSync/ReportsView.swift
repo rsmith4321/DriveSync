@@ -94,7 +94,7 @@ struct ReportDetail: View {
                                 .monospacedDigit().foregroundStyle(.secondary)
                         }
                         if pair.removedFiles > 0 {
-                            Text("\(Format.count(pair.removedFiles)) files gone from the Mac moved to \(PairRules.reserved) in Drive").font(.callout)
+                            Text("\(Format.count(pair.removedFiles)) files gone from the Mac moved to Google Drive's Trash").font(.callout)
                         }
                         if report.pairs.count > 1, let left = pair.remainingBytes, left > 0 {
                             let label = report.uploadComparisonComplete == false ? "Found so far" : "Still to upload"

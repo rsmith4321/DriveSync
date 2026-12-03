@@ -23,7 +23,7 @@ extension ItemStatus {
     }
 
     func title(mirror: Bool) -> String {
-        self == .onlyOnDrive && mirror ? "To Archive" : label
+        self == .onlyOnDrive && mirror ? "To Trash" : label
     }
 }
 
@@ -38,9 +38,9 @@ extension SyncMode {
     var explanation: String {
         switch self {
         case .update:
-            "Uploads new files and eligible changes from your Mac. Keeps Drive-only files and newer Drive copies."
+            "Uploads new and changed files from your Mac. Never removes anything from Drive, and keeps newer Drive copies."
         case .mirror:
-            "Makes Drive follow this folder. Drive-only files and overwritten copies move to “\(PairRules.reserved)”. Runs that would move more than \(Engine.unattendedRemovalLimit.formatted()) Drive-only files require a review."
+            "Makes Drive match your Mac. Be careful: any file in the Drive folder that isn't in the Mac folder moves to Google Drive's Trash, including files you added in Drive. Google empties its Trash after 30 days. Replaced copies stay in Recover Versions, and runs that would remove more than \(Engine.unattendedRemovalLimit.formatted()) files need a review first."
         }
     }
 }
@@ -233,7 +233,7 @@ struct CompareView: View {
                 Button("Review and Mirror…", action: onMirror)
                     .buttonStyle(.borderedProminent)
                     .disabled(!result.mirrorReady || running)
-                    .help(result.mirrorBlockedReason ?? "Review the \(removals.formatted()) files that will move to \(PairRules.reserved)")
+                    .help(result.mirrorBlockedReason ?? "Review the \(removals.formatted()) files that will move to Google Drive's Trash")
             } else {
                 Button("Mirror Now", action: onMirror)
                     .buttonStyle(.borderedProminent)
@@ -243,7 +243,7 @@ struct CompareView: View {
             if removals > 0 {
                 Button("Mirror Once…", action: onMirror)
                     .disabled(!result.mirrorReady || running)
-                    .help(result.mirrorBlockedReason ?? "Also move the \(removals.formatted()) files that are only on Drive into \(PairRules.reserved), this time only")
+                    .help(result.mirrorBlockedReason ?? "Also move the \(removals.formatted()) files that are only on Drive to Google Drive's Trash, this time only")
             }
             Button("Update Now", action: onUpdate)
                 .buttonStyle(.borderedProminent)
@@ -378,7 +378,7 @@ struct MirrorReviewSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Mirror “\(review.pair.displayName)”")
                         .font(.title2.weight(.semibold))
-                    Text("Mirror uploads differing Mac copies and moves these \(Format.count(Int64(review.result.removals.count))) Drive-only files (\(Format.bytes(review.result.tallies.onlyOnDrive.bytes))) out of “\(review.pair.destination)”.")
+                    Text("Mirror uploads differing Mac copies and moves these \(Format.count(Int64(review.result.removals.count))) Drive-only files (\(Format.bytes(review.result.tallies.onlyOnDrive.bytes))) from “\(review.pair.destination)” to Google Drive's Trash.")
                         .fixedSize(horizontal: false, vertical: true)
                     if review.pair.mode == .update, review.result.tallies.newerOnDrive.files > 0 {
                         let newer = review.result.tallies.newerOnDrive.files.formatted()
@@ -387,7 +387,7 @@ struct MirrorReviewSheet: View {
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("Find archived copies in Recover Versions under “\(PairRules.reserved)”. If the removal list changes before the run starts, compare again to review the new list.")
+                    Text("Restore a removed file from the Trash at drive.google.com within 30 days, before Google empties it. If the removal list changes before the run starts, compare again to review the new list.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

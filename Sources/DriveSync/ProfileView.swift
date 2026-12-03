@@ -22,7 +22,7 @@ struct ProfileView: View {
             } else {
                 backupPage
                     .navigationTitle(Binding(get: { profile.name }, set: { model.rename(profile, to: $0) }))
-                    .navigationSubtitle(scheduleSummary)
+                    .navigationSubtitle(profile.pairs.isEmpty ? scheduleSummary : "\(scheduleSummary) · \(modeSummary)")
                     .toolbar { toolbar }
             }
         }
@@ -42,7 +42,7 @@ struct ProfileView: View {
                 if let pair = confirmMirror { setMode(.mirror, for: pair) }
             }
         } message: {
-            Text("Mirror makes the Drive backup follow the Mac. It moves Drive-only files to “\(PairRules.reserved)” and replaces differing Drive copies. Runs that would move more than \(Engine.unattendedRemovalLimit.formatted()) files require a review.")
+            Text(SyncMode.mirror.explanation)
         }
         .sheet(item: $mirrorReview) { review in
             MirrorReviewSheet(review: review) {
@@ -120,8 +120,13 @@ struct ProfileView: View {
         if model.isRunning { return "Another backup is running. You can start this one when it finishes." }
         let modes = Set(profile.pairs.map(\.mode))
         if modes == [.update] { return "Upload new files and changes from the Mac. Keep Drive-only files and newer Drive copies." }
-        if modes == [.mirror] { return "Apply Mac changes to Drive and move Drive-only files into \(PairRules.reserved)." }
+        if modes == [.mirror] { return "Apply Mac changes to Drive and move files that aren't on the Mac to Google Drive's Trash." }
         return "Run each folder now in its own mode (Update or Mirror)."
+    }
+
+    private var modeSummary: String {
+        let modes = Set(profile.pairs.map(\.mode))
+        return modes.count == 1 ? modes.first!.label : "Update and Mirror"
     }
 
     private var scheduleSummary: String {
@@ -167,7 +172,7 @@ struct ProfileView: View {
                 Label("Options", systemImage: "slider.horizontal.3")
                     .labelStyle(.titleAndIcon)
             }
-            .help("Schedule, uploads at a time, and other options for this backup. \(scheduleSummary).")
+            .help("Update or Mirror, schedule, uploads at a time, and other options for this backup. \(scheduleSummary).")
 
             Button {
                 model.openComparison(profile, pairID: selectedPair, compareAll: true)

@@ -38,7 +38,7 @@
           <span aria-hidden="true" class="theme-moon">☾</span>
           <span aria-hidden="true" class="theme-sun">☀</span>
         </button>
-        <a class="button button-primary button-small" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.3/ShootCal-Backup-0.4.3-Apple-Silicon.zip">Download</a>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.4/ShootCal-Backup-0.4.4-Apple-Silicon.zip">Download</a>
       </div>
     </div>
   </header>
@@ -107,7 +107,7 @@
             <li><h3>Start with Update and compare</h3><p>Choose <strong>Update</strong>, click <strong>Add Folder</strong>, and click <strong>Compare</strong>. The preview should list the sample file as new. Update uploads missing files and local changes, keeps newer Drive versions, and leaves Drive-only files in place.</p></li>
             <li><h3>Verify the first upload</h3><p>Run the backup and open the destination folder on Google Drive. Confirm your sample file is there, then run <strong>Compare</strong> again. The uploaded file should now count as matching.</p></li>
           </ol>
-          <p class="guide-note"><strong>When to choose Mirror.</strong> Use Mirror when the Mac should determine the contents of the Drive folder. Review the removals in Compare first. Mirror moves removed and replaced files under <code>_Replaced/Versions</code> beside the destination. Open <strong>Recover Versions</strong> in ShootCal Backup to restore a copy.</p>
+          <p class="guide-note"><strong>When to choose Mirror.</strong> Use Mirror when the Mac should determine the contents of the Drive folder. Switch a whole backup in <strong>Options</strong>, and review the removals in Compare first. Be careful: Mirror moves any file in the Drive folder that isn't on the Mac to Google Drive's Trash, including files you added in Drive. Restore those from the Trash at drive.google.com within 30 days. Older copies of replaced files go under <code>_Replaced/Versions</code> beside the destination; open <strong>Recover Versions</strong> in ShootCal Backup to restore one.</p>
         </section>
         <section id="troubleshooting"><h2>When something looks wrong</h2>
           <details open><summary>Google says the API is disabled.</summary><p>Check the project name that owns the desktop client, select it in Google Cloud, then open the Drive API and click <strong>Enable</strong>. Return to ShootCal Backup and try again once Google shows <strong>Manage</strong>.</p></details>

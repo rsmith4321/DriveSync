@@ -86,7 +86,7 @@ struct WholeFolderSelectionTests {
             #expect(fixture.exists("Campaign/Launch.txt", in: fixture.archive))
             #expect(!fixture.exists("Campaign/Outdated.txt", in: fixture.archive))
             #expect(try fixture.contents(excluded + "/Previously Archived.txt", in: fixture.legacyVersions) == "legacy historical version")
-            #expect(try fixture.filesUnderVersions().map(\.lastPathComponent) == ["Outdated.txt"])
+            #expect(try fixture.filesUnderVersions().isEmpty)
         }
     }
 
@@ -269,6 +269,7 @@ struct WholeFolderSelectionTests {
 
         func filesUnderVersions() throws -> [URL] {
             let versions = drive.appendingPathComponent("Archive/_Replaced/Versions")
+            guard FileManager.default.fileExists(atPath: versions.path) else { return [] }
             let contents = try #require(FileManager.default.enumerator(at: versions, includingPropertiesForKeys: [.isRegularFileKey]))
             return try contents.compactMap { entry in
                 guard let url = entry as? URL, try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { return nil }

@@ -112,7 +112,7 @@ extension EngineTests {
                                     deadline: nil, control: { .run }, progress: { _ in })
         #expect(mirror.state == .complete)
         #expect(mirror.removedFiles == 1)
-        #expect(try contentsOfVersions(obsolete) == ["obsolete"])
+        #expect(try contentsOfVersions(obsolete).isEmpty)
         for path in excluded {
             #expect(!FileManager.default.fileExists(atPath: remote.appendingPathComponent(path).path))
             #expect(try String(contentsOf: remote.appendingPathComponent(path + ".existing.db"), encoding: .utf8) == "kept on Drive")

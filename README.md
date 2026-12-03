@@ -6,7 +6,7 @@ with the app closed. Uploads use [rclone](https://rclone.org), which ships insid
 
 ## Install
 
-Download **ShootCal-Backup-0.4.3-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
+Download **ShootCal-Backup-0.4.4-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
 **ShootCal Backup.app** to Applications, and open it. Both ShootCal Backup and its sync engine run natively
 on Apple silicon without Rosetta.
 [ShootCal Backup website](https://backup.shootcal.com/) · [Download ShootCal Backup](https://github.com/rsmith4321/ShootCal-Backup/releases/latest)
@@ -19,12 +19,13 @@ Open **Backups**, then select a backup. **Compare** opens in the same window. Us
 - **Folders to Back Up** lets you choose a source once. Select **Whole Folder**, expand any branch, and uncheck the folders to skip. New folders are included automatically unless they fall under an exclusion. Existing pairs using **Only Selected Subfolders** keep their saved selection.
 - **Exclusion Presets** in the folder-pair editor can skip development caches, Lightroom previews and Camera Raw cache, or temporary files. Each checkbox is optional. The Lightroom option includes Smart Previews, which can be rebuilt when the originals are available. Compare, Update, Mirror and Refresh Sizes all use the selection. Excluded files already on Drive stay in place.
 - **Compare** previews changes in a folder tree. Search the displayed paths or filter by status. Update identifies newer Drive copies separately. Unchanged files are counted per folder. Select checksum comparison in the folder's settings when you need to detect changes with the same size and modification time.
-- **Update or Mirror**, switched per folder (like FreeFileSync's sync variants):
+- **Update or Mirror**, switched for a whole backup in Options (or per folder from its menu), like FreeFileSync's sync variants:
   - **Update** uploads missing files and local changes, preserves newer Drive copies, and leaves destination-only files in place.
-  - **Mirror** makes Drive match the Mac: files you delete on the Mac are moved out of the Drive
-    folder into `_Replaced` too, so nothing is deleted outright. It runs on its own (nightly, Back Up
+  - **Mirror** makes Drive match the Mac. Be careful with it: any file in the Drive folder that isn't
+    in the Mac folder is moved to Google Drive's Trash, including files added in Drive. Restore them
+    from the Trash at drive.google.com; Google empties it after 30 days. It runs on its own (nightly, Back Up
     Now, command line) as long as a run removes 1,000 files or fewer; above that, review the proposed removals in Compare. The empty-source guard and a hard cap of 10,000 removals protect the archive. Mirror preserves destination-only empty directories.
-- **Recover Versions** opens from Compare or a folder’s menu. Browse overwritten or removed files and restore a copy to a new filename on the Mac. Each run stores its versions in a separate folder under `_Replaced/Versions` beside the destination. Existing daily archives also appear.
+- **Recover Versions** opens from Compare or a folder’s menu. Browse overwritten files and restore a copy to a new filename on the Mac. Each run stores its versions in a separate folder under `_Replaced/Versions` beside the destination. Existing daily archives also appear.
 - **Multiple backups** need separate destination folders. Reuse one connection for folders on the same Drive. ShootCal Backup checks for overlapping paths across profiles and can recognize two connections to the same Drive. Imported connections rooted at different subfolders can give the same physical folder different paths.
 - **Nightly schedule** (a launchd agent), with a time limit or "run until done", keep-awake, and
   pause on battery or when the Mac is hot. It also runs after a night the Mac slept through.
