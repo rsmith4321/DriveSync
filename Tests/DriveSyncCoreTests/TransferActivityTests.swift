@@ -35,43 +35,43 @@ struct TransferActivityTests {
         #expect(pair.recentUploads.count == 1)
     }
 
-    @Test func cumulativeStatsAndRetriesKeepFiveDistinctSuccessEventsAcrossPairs() throws {
+    @Test func cumulativeStatsAndRetriesKeepTenDistinctSuccessEventsAcrossPairs() throws {
         var first = PairReport(id: UUID(), name: "Photos", source: "/source", destination: "demo:Archive", state: .running)
         var log = LogReader(measuresTransfers: true, pairID: first.id)
         let base = first.beginTransferAttempt()
-        for offset in 0..<7 {
+        for offset in 0..<12 {
             log.observe(["level": "info", "msg": "Copied (replaced existing)", "object": "2024/Repeated.jpg"],
                         now: Date(timeIntervalSince1970: Double(offset)))
         }
         first.recordTransferProgress(log.progress, after: base)
         first.recordTransferProgress(log.progress, after: base)
-        #expect(first.recentUploads.count == 5)
-        #expect(Set(first.recentUploads.map(\.id)).count == 5)
+        #expect(first.recentUploads.count == 10)
+        #expect(Set(first.recentUploads.map(\.id)).count == 10)
         #expect(first.recentUploads.allSatisfy { $0.completedAt == nil && $0.size == nil })
-        #expect(first.folderActivity.first?.completedFiles == 7)
+        #expect(first.folderActivity.first?.completedFiles == 12)
 
         let persisted = try JSONEncoder().encode(first)
         first = try JSONDecoder().decode(PairReport.self, from: persisted)
         let retryBase = first.beginTransferAttempt()
         first.recordTransferProgress(TransferProgress(), after: retryBase)
-        #expect(first.recentUploads.count == 5)
+        #expect(first.recentUploads.count == 10)
         var retry = LogReader(measuresTransfers: true, pairID: first.id)
         retry.observe(["level": "info", "msg": "Copied (replaced existing)", "object": "2024/Repeated.jpg", "size": 0],
-                      now: Date(timeIntervalSince1970: 8))
+                      now: Date(timeIntervalSince1970: 13))
         let mixed = retry.progress.adding(TransferProgress())
         first.recordTransferProgress(mixed, after: retryBase)
         #expect(first.recentUploads.first?.size == 0)
-        #expect(first.folderActivity.first?.completedFiles == 8)
+        #expect(first.folderActivity.first?.completedFiles == 13)
 
         var second = PairReport(id: UUID(), name: "Other", source: "/source", destination: "demo:Other", state: .running)
         let secondBase = second.beginTransferAttempt()
         var secondLog = LogReader(measuresTransfers: true, pairID: second.id)
         secondLog.observe(["level": "info", "msg": "Copied (new)", "object": "Standalone.jpg", "size": 3],
-                          now: Date(timeIntervalSince1970: 9))
+                          now: Date(timeIntervalSince1970: 14))
         second.recordTransferProgress(secondLog.progress, after: secondBase)
         let run = RunReport(id: UUID(), profileID: UUID(), profileName: "Test", mode: .update, trigger: .manual,
                             startedAt: Date(), finishedAt: nil, state: .running, message: nil, resumeAt: nil, pairs: [first, second])
-        #expect(run.recentUploads.count == 5)
+        #expect(run.recentUploads.count == 10)
         #expect(run.recentUploads.first?.pairID == second.id)
         #expect(run.recentUploads[1].pairID == first.id)
     }
