@@ -5,7 +5,7 @@
 - Google Drive is measured automatically after the Mac sizes, and again when the measurement is more than six hours old, so every folder in the tree shows its size on the Mac and on Google Drive side by side. Refresh Sizes still measures both on demand.
 - An arrow between the two sizes shows each folder's state: animated chevrons while files are uploading into that folder, a plain arrow when something is left to send, and a faint one when the folder matches. With Reduce Motion on, the arrow stays still.
 - The Status column is now **Difference**: how much is left to upload (and how many files), Matches, or Not included. During a backup the Drive size and difference update as files arrive.
-- The upload list shows only the files being sent right now (DriveSync sends several at once, 8 by default), each with how far along it is. The Recently uploaded list is gone; History keeps each backup's record.
+- The upload list shows only the files being sent right now (DriveSync sends several at once, 8 by default), each with how far along it is. The Recently uploaded list is gone; History keeps each backup's record. The list keeps the same height as files start and finish.
 - The Folder Pairs card is merged into the Folders tree. Each pair's top row shows where it goes on Google Drive (and a Mirror badge when it mirrors), with its actions in the row's **…** menu or by right-clicking: Compare, Back Up This Pair Now, Mode, Recover Versions, Edit, Show in Finder and Remove. Add Folder Pair is in the toolbar's More menu.
 - A size measurement that is still running stops when DriveSync quits, instead of finishing in the background.
 

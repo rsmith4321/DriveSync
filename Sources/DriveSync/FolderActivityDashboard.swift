@@ -91,10 +91,20 @@ struct FolderActivityDashboard: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
-            ForEach(Array(active.enumerated()), id: \.offset) { _, item in
-                HStack(spacing: 8) {
-                    uploadIcon("arrow.up.circle.fill", tone: .mac, label: "Uploading")
-                    uploadRow(item)
+            // One row per upload slot, so the list keeps its height as files come and go.
+            ForEach(0..<max(profile.transfers, active.count), id: \.self) { slot in
+                if slot < active.count {
+                    HStack(spacing: 8) {
+                        uploadIcon("arrow.up.circle.fill", tone: .mac, label: "Uploading")
+                        uploadRow(active[slot])
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        uploadIcon("arrow.up.circle", tone: .mac, label: "")
+                        Text(" ")
+                    }
+                    .hidden()
+                    .accessibilityHidden(true)
                 }
             }
         }
