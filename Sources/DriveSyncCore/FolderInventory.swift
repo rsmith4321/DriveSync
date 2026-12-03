@@ -1,6 +1,32 @@
 import Darwin
 import Foundation
 
+/// Bytes and files under one folder, including everything in its subfolders.
+public struct FolderTotals: Codable, Equatable, Hashable, Sendable {
+    public var bytes: Int64 = 0
+    public var files: Int64 = 0
+
+    public init(bytes: Int64 = 0, files: Int64 = 0) {
+        self.bytes = bytes
+        self.files = files
+    }
+}
+
+/// Paths of every folder that contains `path`, from the pair root ("") down to its parent
+/// folder (for a file) or to the folder itself (`includingSelf`).
+func folderAncestors(of path: String, includingSelf: Bool) -> [String] {
+    var result = [""]
+    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+    let count = includingSelf ? parts.count : parts.count - 1
+    guard count > 0 else { return result }
+    var current = ""
+    for part in parts.prefix(count) {
+        current = current.isEmpty ? String(part) : current + "/" + part
+        result.append(current)
+    }
+    return result
+}
+
 /// Read-only, per-folder byte totals for the same scope used by a backup.
 public enum FolderInventory {
     private static let options = [
@@ -9,12 +35,15 @@ public enum FolderInventory {
         "--retries", "1", "--low-level-retries", "1", "--checkers", "2",
     ]
 
-    /// List only immediate, in-scope local folders without reading their contents.
-    public static func topLevelFolders(_ pair: FolderPair, cancelled: @escaping () -> Bool) throws -> [String] {
+    /// List only immediate local folders without reading their contents: the ones in scope,
+    /// or (`includingUnselected`) every folder apart from system clutter.
+    public static func topLevelFolders(_ pair: FolderPair, includingUnselected: Bool = false,
+                                       cancelled: @escaping () -> Bool) throws -> [String] {
         try checkCancellation(cancelled)
         try PairRules.validate(pair)
         try SourceCheck.verify(pair)
-        let buckets = try list(pair, target: pair.source, flags: ["--dirs-only"], environment: [:], cancelled: cancelled)
+        let buckets = try list(pair, target: pair.source, flags: ["--dirs-only"], environment: [:],
+                               rules: includingUnselected ? Engine.defaultExcludes : nil, cancelled: cancelled).buckets
         try SourceCheck.verify(pair)
         try checkCancellation(cancelled)
         return buckets.keys.sorted()
@@ -22,6 +51,25 @@ public enum FolderInventory {
 
     public static func scan(_ pair: FolderPair, onDrive: Bool,
                             cancelled: @escaping () -> Bool) throws -> [String: Int64] {
+        let buckets = try listing(pair, onDrive: onDrive, tree: false, cancelled: cancelled).buckets
+        // A successful whole-folder scan can have no entries at all.
+        return buckets.isEmpty && pair.includeSubfolders.isEmpty ? ["": 0] : buckets
+    }
+
+    /// Totals for every folder in scope at every depth, keyed by path; "" is the whole pair.
+    /// With `ignoringFolderSelection`, folders the person unticked are measured too (the
+    /// backup's other filters still apply), so a selection change needs no new scan.
+    public static func tree(_ pair: FolderPair, onDrive: Bool, ignoringFolderSelection: Bool = false,
+                            cancelled: @escaping () -> Bool) throws -> [String: FolderTotals] {
+        var tree = try listing(pair, onDrive: onDrive, tree: true,
+                               rules: ignoringFolderSelection ? Engine.selectionFreeRules(for: pair) : nil,
+                               cancelled: cancelled).tree
+        if tree[""] == nil { tree[""] = FolderTotals() }
+        return tree
+    }
+
+    private static func listing(_ pair: FolderPair, onDrive: Bool, tree: Bool, rules: [String]? = nil,
+                                cancelled: @escaping () -> Bool) throws -> Inventory {
         try checkCancellation(cancelled)
         try PairRules.validate(pair)
         if !onDrive { try SourceCheck.verify(pair) }
@@ -41,23 +89,23 @@ public enum FolderInventory {
             }
         }
 
-        let buckets = try list(pair, target: target, flags: ["--recursive"], environment: environment, cancelled: cancelled)
+        let inventory = try list(pair, target: target, flags: ["--recursive"], environment: environment,
+                                 rules: rules, tree: tree, cancelled: cancelled)
         if !onDrive { try SourceCheck.verify(pair) }
         try checkCancellation(cancelled)
-        // A successful whole-folder scan can have no entries at all.
-        return buckets.isEmpty && pair.includeSubfolders.isEmpty ? ["": 0] : buckets
+        return inventory
     }
 
     private static func list(_ pair: FolderPair, target: String, flags: [String], environment: [String: String],
-                             cancelled: () -> Bool) throws -> [String: Int64] {
+                             rules: [String]? = nil, tree: Bool = false, cancelled: () -> Bool) throws -> Inventory {
         let args = ["lsjson", target] + flags + options
-            + Engine.filterRules(for: pair).flatMap { ["--filter", $0] }
-        var inventory = Inventory()
+            + (rules ?? Engine.filterRules(for: pair)).flatMap { ["--filter", $0] }
+        var inventory = Inventory(buildsTree: tree)
         try readListing(args, environment: environment, cancelled: cancelled) { chunk in
             try inventory.consume(chunk)
         }
         guard inventory.state == .finished, inventory.pending.isEmpty else { throw invalidListing() }
-        return inventory.buckets
+        return inventory
     }
 
     private struct Entry: Decodable {
@@ -75,7 +123,11 @@ public enum FolderInventory {
         var state = State.start
         var pending = Data()
         var buckets: [String: Int64] = [:]
+        var tree: [String: FolderTotals] = [:]
+        let buildsTree: Bool
         let decoder = JSONDecoder()
+
+        init(buildsTree: Bool = false) { self.buildsTree = buildsTree }
 
         mutating func consume(_ chunk: Data) throws {
             // The bundled lsjson writes the opening bracket, one escaped JSON
@@ -110,6 +162,20 @@ public enum FolderInventory {
             }
             let top = entry.path.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
             guard !top[0].isEmpty else { throw invalidListing() }
+            if buildsTree {
+                guard entry.isDir || entry.size >= 0 else { throw invalidListing() }
+                for folder in folderAncestors(of: entry.path, includingSelf: entry.isDir) {
+                    var totals = tree[folder, default: FolderTotals()]
+                    if !entry.isDir {
+                        let (size, overflow) = totals.bytes.addingReportingOverflow(entry.size)
+                        guard !overflow else { throw invalidListing() }
+                        totals.bytes = size
+                        totals.files += 1
+                    }
+                    tree[folder] = totals
+                }
+                return
+            }
             if entry.isDir {
                 if top.count == 1 { buckets[String(top[0]), default: 0] += 0 }
                 return

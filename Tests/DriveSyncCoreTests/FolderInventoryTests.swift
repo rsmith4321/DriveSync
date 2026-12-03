@@ -93,6 +93,60 @@ extension EngineTests {
         }
     }
 
+    @Test func folderTreeTotalsEveryDepthAndCanIgnoreTheFolderSelection() throws {
+        try inventoryFile("root.raw", bytes: 1, under: source)
+        try inventoryFile("2024/01-10/a.raw", bytes: 5, under: source)
+        try inventoryFile("2024/01-10/b.raw", bytes: 7, under: source)
+        try inventoryFile("2024/02-01/c.raw", bytes: 11, under: source)
+        try inventoryFile("2025/d.raw", bytes: 13, under: source)
+        try FileManager.default.createDirectory(at: source.appendingPathComponent("2024/Empty"), withIntermediateDirectories: true)
+        var pair = FolderPair(source: source.path, remote: "testdrive", destination: "Archive/Photos",
+                              excludedSubfolders: ["2025"], sourceIdentity: try SourceCheck.identify(source.path))
+        let tree = try FolderInventory.tree(pair, onDrive: false) { false }
+        #expect(tree[""] == FolderTotals(bytes: 24, files: 4))
+        #expect(tree["2024"] == FolderTotals(bytes: 23, files: 3))
+        #expect(tree["2024/01-10"] == FolderTotals(bytes: 12, files: 2))
+        #expect(tree["2024/Empty"] == FolderTotals())
+        #expect(tree["2025"] == nil)
+        let everything = try FolderInventory.tree(pair, onDrive: false, ignoringFolderSelection: true) { false }
+        #expect(everything[""] == FolderTotals(bytes: 37, files: 5))
+        #expect(everything["2025"] == FolderTotals(bytes: 13, files: 1))
+        pair.includeSubfolders = ["2024"]
+        pair.excludedSubfolders = []
+        #expect(try FolderInventory.tree(pair, onDrive: false) { false }[""] == FolderTotals(bytes: 23, files: 3))
+        #expect(try FolderInventory.topLevelFolders(pair, includingUnselected: true) { false } == ["2024", "2025"])
+    }
+
+    @Test func pendingFoldersCountDownAsFilesUpload() {
+        var pending = PendingFolders(runID: UUID(), pairID: UUID())
+        pending.add("2024/01-10/a.raw", size: 5)
+        pending.add("2024/01-10/b.raw", size: 7)
+        pending.add("2024/02-01/c.raw", size: 11)
+        pending.add("root.raw", size: 1)
+        #expect(pending.left(in: "") == FolderTotals(bytes: 24, files: 4))
+        #expect(pending.left(in: "2024") == FolderTotals(bytes: 23, files: 3))
+        pending.remove("2024/01-10/a.raw", size: 5)
+        pending.remove("2024/01-10/b.raw", size: 7)
+        #expect(pending.left(in: "2024/01-10") == FolderTotals())
+        #expect(pending.folders["2024/01-10"] == nil)
+        #expect(pending.left(in: "2024") == FolderTotals(bytes: 11, files: 1))
+        // A file the compare didn't list (changed since) leaves the counts alone.
+        pending.remove("2023/new.raw", size: 3)
+        #expect(pending.left(in: "") == FolderTotals(bytes: 12, files: 2))
+    }
+
+    @Test func aBackupRecordsAndClearsWhatIsLeftByFolder() throws {
+        try write("photo", "2024/shoot/photo.dng", in: source)
+        try write("other", "2024/other/photo.dng", in: source)
+        let (profile, pair) = try makePair()
+        let report = try RunStore.runNow(profile)
+        #expect(report.state == .complete)
+        let pending = try #require(PendingFolders.load(pair.id))
+        #expect(pending.runID == report.id)
+        #expect(pending.left(in: "") == FolderTotals())
+        #expect(pending.folders.keys.sorted() == [""])
+    }
+
     private func inventoryFile(_ path: String, bytes: Int, under root: URL) throws {
         let url = root.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

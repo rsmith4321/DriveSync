@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.7
+
+- The Folders list is an expandable tree, starting at each folder pair (for example All Pictures) and going down to any depth. Columns show the size on the Mac, the size on Google Drive and each folder's status: files left to upload, uploading, backed up, or not included.
+- Tick and untick folders in the tree to choose what is backed up. A ticked folder includes everything inside it, including folders added later; a partly selected folder shows a dash. Changes wait in a bar showing the new selected size until you choose Save or Revert. A list of picked top-level folders converts to "everything except the unpicked ones" the first time you change it. Edit Pair no longer has its own folder picker.
+- Sizes are measured for every folder, including unticked ones, so changing the selection doesn't need a new scan. The Mac side is measured automatically; Refresh Sizes also measures Google Drive.
+- Each backup's compare records what is left to upload in each folder, and the count goes down as files upload.
+
 ## 0.3.6
 
 - A backup that stops early now records why. Background uploads write a small log (`~/Library/Application Support/DriveSync/logs/worker.log`) instead of discarding their messages, and an upload process that macOS or another app asks to quit notes the signal before it exits. The report then says what happened instead of guessing.

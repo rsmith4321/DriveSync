@@ -160,6 +160,11 @@ public enum Engine {
         return rules
     }
 
+    /// The backup's rules without its folder selection: system clutter, presets and extra filters.
+    static func selectionFreeRules(for pair: FolderPair) -> [String] {
+        defaultExcludes + presetExclusionRules(pair.exclusionPresets) + pair.filters
+    }
+
     static func commonArguments(_ profile: Profile, logLevel: String = "DEBUG") -> [String] {
         [
             "--config", Rclone.emptyConfig,
@@ -326,7 +331,8 @@ public enum Engine {
     // MARK: Copy and Mirror
 
     static func run(_ pair: FolderPair, profile: Profile, mode: SyncMode, approvedDigest: String?, deadline: Date?,
-                    control: @escaping () -> RunControl, progress: @escaping (TransferProgress) -> Void) throws -> PairOutcome {
+                    control: @escaping () -> RunControl, copied: @escaping (String, Int64?) -> Void = { _, _ in },
+                    progress: @escaping (TransferProgress) -> Void) throws -> PairOutcome {
         try PairRules.validate(pair)
         try SourceCheck.verify(pair)
         let env = try environment(pair)
@@ -375,7 +381,7 @@ public enum Engine {
             args += ["--max-duration", "\(milliseconds)ms", "--cutoff-mode", "soft"]
         }
         var outcome = try step(args, env: env, pair: pair, deadline: deadline, allowOverrun: true,
-                               control: control) { progress(earlier.adding($0)) }
+                               control: control, copied: copied) { progress(earlier.adding($0)) }
         outcome.progress = earlier.adding(outcome.progress)
         if outcome.state == .complete, let heldBack {
             outcome.state = .failed
@@ -397,7 +403,7 @@ public enum Engine {
                         "--disable", "CanHaveEmptyDirectories",
                         "--max-delete", String(removals.count), "--backup-dir", backup] + commonArguments(profile)
             + comparisonArguments(pair, mode: .mirror)
-        var second = try step(syncArgs, env: env, pair: pair, deadline: deadline, control: control) { next in
+        var second = try step(syncArgs, env: env, pair: pair, deadline: deadline, control: control, copied: copied) { next in
             progress(first.progress.adding(next))
         }
         second.progress = first.progress.adding(second.progress)
@@ -410,8 +416,10 @@ public enum Engine {
 
     private static func step(_ args: [String], env: [String: String], pair: FolderPair,
                              deadline: Date?, allowOverrun: Bool = false,
-                             control: @escaping () -> RunControl, progress: @escaping (TransferProgress) -> Void) throws -> PairOutcome {
+                             control: @escaping () -> RunControl, copied: @escaping (String, Int64?) -> Void = { _, _ in },
+                             progress: @escaping (TransferProgress) -> Void) throws -> PairOutcome {
         var log = LogReader(measuresTransfers: true, pairID: pair.id)
+        log.copied = copied
         let result = try Rclone.stream(args, environment: env, control: control, onPauseChange: { reason in
             log.progress.paused = reason != nil
             log.progress.pauseReason = reason
@@ -446,6 +454,7 @@ public enum Engine {
     /// Stream the copy decisions without retaining a file list or repeating a partially counted pass.
     static func remaining(_ pair: FolderPair, profile: Profile, mode: SyncMode? = nil, deadline: Date? = nil,
                           control: @escaping () -> RunControl,
+                          file: (String, Int64) -> Void = { _, _ in },
                           progress: (Tally, TransferProgress) -> Void = { _, _ in }) throws -> Tally {
         try PairRules.validate(pair)
         try SourceCheck.verify(pair)
@@ -465,8 +474,10 @@ public enum Engine {
             log.observe(record)
             if record["skipped"] as? String == "copy" {
                 tally.files += 1
-                if let size = (record["size"] as? NSNumber)?.int64Value, size >= 0 { tally.bytes += size }
-                else { unknownSize = true }
+                if let size = (record["size"] as? NSNumber)?.int64Value, size >= 0 {
+                    tally.bytes += size
+                    if let path = record["object"] as? String { file(path, size) }
+                } else { unknownSize = true }
             }
             if record["stats"] != nil || previous != log.progress.googleDriveLimit { progress(tally, log.progress) }
         }, deadline: deadline, stillValid: { try SourceCheck.verify(pair) })
@@ -581,6 +592,8 @@ struct LogReader {
     var copiedFiles: Int64 { copies.files }
     var copiedBytes: Int64 { copies.bytes }
     var deletedFiles: Int64 = 0
+    /// Called with the source-relative path and size of each file rclone confirms on Drive.
+    var copied: ((String, Int64?) -> Void)?
 
     init(measuresTransfers: Bool = false, pairID: UUID? = nil) {
         self.measuresTransfers = measuresTransfers
@@ -620,6 +633,7 @@ struct LogReader {
         if level == "info", let object, lower.hasPrefix("copied (") {
             let rawSize = (record["size"] as? NSNumber)?.int64Value
             let size = rawSize.flatMap { $0 >= 0 ? $0 : nil }
+            copied?(object, size)
             copies.files += 1
             if let size {
                 copies.bytes += size

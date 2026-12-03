@@ -35,6 +35,26 @@ extension EngineTests {
         #expect(reopened.inventories[profile.id]?.selectedLocalBytes == 12)
     }
 
+    @Test func folderSelectionMathMatchesPickListsAndExclusions() {
+        let rows: [String: FolderSizes] = [
+            "": FolderSizes(localBytes: 100), "2024": FolderSizes(localBytes: 60), "2024/a": FolderSizes(localBytes: 25),
+            "2024/a/x": FolderSizes(localBytes: 5), "2025": FolderSizes(localBytes: 30),
+        ]
+        var pair = FolderPair(source: "/tmp", remote: "r", destination: "d", includeSubfolders: ["2024"])
+        #expect(FolderSelection.selected(pair, rows: rows) { $0.localBytes } == 60)
+        #expect(FolderSelection.isIncluded("2024/a", in: pair))
+        #expect(!FolderSelection.isIncluded("2025", in: pair))
+        pair.excludedSubfolders = ["2024/a", "2024/a/x"]
+        #expect(FolderSelection.selected(pair, rows: rows) { $0.localBytes } == 35)
+        pair.includeSubfolders = []
+        pair.excludedSubfolders = ["2025"]
+        // Whole folder: root files (100 - 60 - 30 = 10) and folders added later are included.
+        #expect(FolderSelection.selected(pair, rows: rows) { $0.localBytes } == 70)
+        #expect(FolderSelection.isIncluded("2026", in: pair))
+        #expect(FolderTreeView.hasEncodedName("空␊Empty"))
+        #expect(!FolderTreeView.hasEncodedName("2024/01-10"))
+    }
+
     @MainActor
     @Test func sizeRefreshIsOnDemandAndCacheBelongsToTheSavedScope() async throws {
         let (profile, pair) = try makePair(["2024"])
@@ -51,13 +71,22 @@ extension EngineTests {
         }
         let snapshot = try #require(store.inventories[profile.id])
         #expect(!snapshot.isRefreshing && snapshot.refreshedAt != nil)
-        #expect(snapshot.rows[pair.id]?["2024"] == FolderSizes(localBytes: 5, driveBytes: 11))
-        #expect(snapshot.rows[pair.id]?["2025"] == nil)
+        #expect(snapshot.rows[pair.id]?["2024"] == FolderSizes(localBytes: 5, driveBytes: 11, localFiles: 1, driveFiles: 1))
+        #expect(snapshot.rows[pair.id]?["2024/shoot"]?.localBytes == 5)
+        // Unticked folders are measured too, so ticking them needs no new scan.
+        #expect(snapshot.rows[pair.id]?["2025"] == FolderSizes(localBytes: 8, localFiles: 1))
+        #expect(snapshot.selectedLocalBytes == 5)
         let reopened = FolderSizeStore()
         reopened.configure([profile], connections: [])
         #expect(reopened.inventories[profile.id] == snapshot)
         var revised = profile
-        revised.pairs[0].includeSubfolders.append("2025")
+        revised.pairs[0].includeSubfolders = []
+        revised.pairs[0].excludedSubfolders = ["2024/shoot"]
+        reopened.configure([revised], connections: [])
+        #expect(reopened.inventories[profile.id] == snapshot)
+        let rows = try #require(snapshot.rows[pair.id])
+        #expect(FolderSelection.selected(revised.pairs[0], rows: rows) { $0.localBytes } == 8)
+        revised.pairs[0].destination = "Archive/Elsewhere"
         reopened.configure([revised], connections: [])
         #expect(reopened.inventories[profile.id] == nil)
         reopened.refresh(revised)

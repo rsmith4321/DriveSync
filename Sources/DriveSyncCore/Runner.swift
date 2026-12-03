@@ -446,8 +446,10 @@ public enum RunStore {
         for (index, pair) in job.profile.pairs.enumerated() where job.report.pairs[index].state != .complete {
             do {
                 job.report.pairs[index].state = .running
+                var pending = PendingFolders(runID: job.report.id, pairID: pair.id)
                 let tally = try Engine.remaining(pair, profile: job.profile, mode: job.mode == .mirror ? .mirror : pair.mode,
-                                                 deadline: deadline, control: control) { tally, observation in
+                                                 deadline: deadline, control: control,
+                                                 file: { pending.add($0, size: $1) }) { tally, observation in
                     job.report.pairs[index].remainingBytes = tally.bytes
                     job.report.pairs[index].remainingFiles = tally.files
                     job.report.state = observation.paused ? .paused : .running
@@ -458,6 +460,9 @@ public enum RunStore {
                 job.report.pairs[index].remainingBytes = tally.bytes
                 job.report.pairs[index].remainingFiles = tally.files
                 job.report.pairs[index].state = .pending
+                pending.comparedAt = Date()
+                pending.updatedAt = pending.comparedAt
+                pending.save()
             } catch {
                 switch error {
                 case CompareInterruption.cancelled: job.report.state = .cancelled
@@ -553,10 +558,21 @@ public enum RunStore {
             try? JSON.write(job.report, to: activeURL)
             let outcome: PairOutcome
             var latestProgress = TransferProgress()
+            // Folder-level "left to upload", from this run's compare. Saved every few seconds.
+            var pending = PendingFolders.load(pair.id).flatMap { $0.runID == job.report.id ? $0 : nil }
+            var pendingSaved = Date()
+            defer { pending?.save() }
             do {
                 outcome = try Engine.run(pair, profile: job.profile, mode: job.mode == .mirror ? .mirror : pair.mode,
                                          approvedDigest: job.approvals[pair.id.uuidString], deadline: deadline,
-                                         control: control) { progress in
+                                         control: control, copied: { path, size in
+                                             guard pending != nil else { return }
+                                             pending?.remove(path, size: size)
+                                             if Date().timeIntervalSince(pendingSaved) >= 10 {
+                                                 pendingSaved = Date()
+                                                 pending?.save()
+                                             }
+                                         }) { progress in
                     latestProgress = progress
                     job.report.pairs[index].recordTransferProgress(progress, after: uploadedBeforeAttempt, planned: planned)
                     let state: RunState = progress.paused ? .paused : .running

@@ -132,13 +132,25 @@ final class AppModel {
     /// the run covers the whole backup and the Mac size is known, otherwise this run's share.
     func backupProgress(_ report: RunReport) -> BackupProgress? {
         guard report.uploadComparisonComplete == true, let remaining = report.remainingBytes else { return nil }
-        if report.selectedPairID == nil, let local = folderSizeInventory(for: report.profileID)?.selectedLocalBytes,
+        if report.selectedPairID == nil, let profile = profile(report.profileID), let local = selectedLocalBytes(for: profile),
            local > 0, remaining <= local {
             return BackupProgress(fraction: 1 - Double(remaining) / Double(local), remaining: remaining, wholeSelection: true)
         }
         let total = report.uploadedBytes + remaining
         guard total > 0 else { return nil }
         return BackupProgress(fraction: Double(report.uploadedBytes) / Double(total), remaining: remaining, wholeSelection: false)
+    }
+
+    /// The size of the ticked Mac folders, from the last measurement.
+    func selectedLocalBytes(for profile: Profile) -> Int64? {
+        guard let inventory = folderSizeInventory(for: profile.id) else { return nil }
+        var total: Int64 = 0
+        for pair in profile.pairs {
+            guard let bytes = FolderSelection.selected(pair, rows: inventory.rows[pair.id] ?? [:], value: { $0.localBytes })
+            else { return inventory.selectedLocalBytes }
+            total += bytes
+        }
+        return total
     }
 
     func loadFolderNames(for profile: Profile) { folderSizeStore.loadFolderNames(for: profile) }

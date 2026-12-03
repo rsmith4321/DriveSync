@@ -1,0 +1,409 @@
+import AppKit
+import DriveSyncCore
+import SwiftUI
+
+/// One folder in the tree: a folder pair's root ("") or any folder inside it.
+struct FolderNode: Identifiable, Hashable {
+    let pairID: UUID
+    let path: String
+    let name: String
+    let macBytes: Int64
+    var children: [FolderNode]?
+
+    var id: String { pairID.uuidString + "/" + path }
+}
+
+enum FolderCheck { case on, off, mixed }
+
+/// The backup's folders as an expandable table. Checkboxes choose what is backed up: a ticked
+/// folder includes everything inside it, including folders added later. Changes are staged
+/// until Save.
+struct FolderTreeView: View {
+    @Environment(AppModel.self) private var model
+    let profile: Profile
+
+    @State private var nodes: [FolderNode] = []
+    @State private var sortOrder = [KeyPathComparator(\FolderNode.name, comparator: .localizedStandard)]
+    /// Unsaved selections: pair → excluded folder paths (whole folder minus these).
+    @State private var draft: [UUID: Set<String>] = [:]
+    @State private var pending: [UUID: PendingFolders] = [:]
+    @State private var selection = Set<String>()
+
+    private var inventory: FolderSizeInventory? { model.folderSizeInventory(for: profile.id) }
+
+    private struct BuildKey: Equatable {
+        var pairs: [UUID]
+        var measured: Date?
+        var refreshed: Date?
+        var rowCount: Int
+        var sort: String
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if hasChanges { saveBar }
+            Table(nodes, children: \.children, selection: $selection, sortOrder: $sortOrder) {
+                TableColumn("Folder", value: \.name, comparator: .localizedStandard) { node in
+                    nameCell(node)
+                }
+                .width(min: 180, ideal: 300)
+                TableColumn("On Mac", value: \.macBytes) { node in
+                    macCell(node)
+                }
+                .width(min: 80, ideal: 100, max: 130)
+                TableColumn("On Google Drive") { node in
+                    driveCell(node)
+                }
+                .width(min: 90, ideal: 110, max: 140)
+                TableColumn("Status") { node in
+                    statusCell(node)
+                }
+                .width(min: 120, ideal: 190)
+            }
+            .contextMenu(forSelectionType: String.self) { ids in
+                if let id = ids.first, let node = find(id), let pair = pair(node.pairID) {
+                    Button("Show in Finder") {
+                        let path = node.path.isEmpty ? pair.source : pair.source + "/" + node.path
+                        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
+                    }
+                    if !node.path.isEmpty, canToggle(node, pair: pair) {
+                        Button(check(node, pair: pair) == .off ? "Include This Folder" : "Exclude This Folder") {
+                            toggle(node, pair: pair)
+                        }
+                    }
+                }
+            }
+            .frame(height: 420)
+            footnote
+        }
+        .task(id: buildKey) { rebuild() }
+        .task(id: profile.pairs.map(\.id)) { await watchPending() }
+        .onChange(of: profile.pairs) { draft = [:] }
+    }
+
+    // MARK: Cells
+
+    private func nameCell(_ node: FolderNode) -> some View {
+        let pair = pair(node.pairID)
+        let state = pair.map { check(node, pair: $0) } ?? .on
+        return HStack(spacing: 6) {
+            if let pair, !node.path.isEmpty {
+                Button {
+                    toggle(node, pair: pair)
+                } label: {
+                    Image(systemName: state == .on ? "checkmark.square.fill" : state == .mixed ? "minus.square.fill" : "square")
+                        .foregroundStyle(state == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                }
+                .buttonStyle(.plain)
+                .disabled(!canToggle(node, pair: pair))
+                .help(canToggle(node, pair: pair) ? (state == .off ? "Back up this folder" : "Leave this folder out")
+                                                  : "Its parent folder is left out")
+                .accessibilityLabel("Back up \(node.name)")
+                .accessibilityValue(state == .on ? "On" : state == .mixed ? "Partly" : "Off")
+            }
+            Image(systemName: node.path.isEmpty ? "externaldrive.fill" : "folder.fill")
+                .iconTint(state == .off ? nil : .mac)
+                .accessibilityHidden(true)
+            Text(node.name)
+                .lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(state == .off ? .secondary : .primary)
+                .fontWeight(node.path.isEmpty ? .semibold : .regular)
+        }
+        .help(node.path.isEmpty ? (pair?.source ?? node.name) : node.path)
+    }
+
+    private func macCell(_ node: FolderNode) -> some View {
+        let sizes = sizes(node)
+        let pair = pair(node.pairID)
+        let shown = pair.map { includedBytes(node, pair: $0) } ?? sizes?.localBytes
+        return Group {
+            if let shown {
+                Text(Format.bytes(shown))
+                    .foregroundStyle(pair.map { check(node, pair: $0) } == .off ? .secondary : .primary)
+                    .help(fileCount(sizes?.localFiles))
+            } else {
+                Text(inventory?.isRefreshing == true ? "Measuring…" : "—").foregroundStyle(.secondary)
+            }
+        }
+        .monospacedDigit()
+    }
+
+    private func driveCell(_ node: FolderNode) -> some View {
+        let sizes = sizes(node)
+        return Group {
+            if let bytes = sizes?.driveBytes {
+                Text(Format.bytes(bytes)).help(fileCount(sizes?.driveFiles))
+            } else {
+                Text("—").foregroundStyle(.secondary)
+                    .help(inventory?.refreshedAt == nil ? "Choose Refresh Sizes to measure Google Drive." : "Not on Google Drive")
+            }
+        }
+        .monospacedDigit()
+    }
+
+    @ViewBuilder
+    private func statusCell(_ node: FolderNode) -> some View {
+        if let pair = pair(node.pairID) {
+            let status = status(node, pair: pair)
+            if let status {
+                Label {
+                    Text(status.text).lineLimit(1)
+                } icon: {
+                    Image(systemName: status.symbol).iconTint(status.tone)
+                }
+                .foregroundStyle(.secondary)
+                .help(status.help ?? status.text)
+            }
+        }
+    }
+
+    private struct Status {
+        let text: String
+        let symbol: String
+        let tone: IconTone?
+        var help: String?
+    }
+
+    private func status(_ node: FolderNode, pair: FolderPair) -> Status? {
+        if check(node, pair: pair) == .off {
+            return Status(text: "Not included", symbol: "minus.circle", tone: nil)
+        }
+        if let ledger = pending[pair.id] {
+            let left = ledger.left(in: node.path)
+            let asOf = "Compared \(ledger.comparedAt.formatted(date: .abbreviated, time: .shortened))"
+            if uploadingFolders(pair).contains(node.path) {
+                return Status(text: "Uploading · \(left.files.formatted()) left", symbol: "arrow.up.circle.fill", tone: .mac,
+                              help: "\(left.files.formatted()) files (\(Format.bytes(left.bytes))) left. \(asOf).")
+            }
+            if left.files > 0 {
+                return Status(text: "\(left.files.formatted()) files left · \(Format.bytes(left.bytes))",
+                              symbol: "clock", tone: .change, help: asOf)
+            }
+            return Status(text: "Backed up", symbol: "checkmark.circle.fill", tone: .drive, help: asOf)
+        }
+        // No compare recorded yet: fall back to the measured sizes.
+        guard let sizes = sizes(node), let localFiles = sizes.localFiles, let driveFiles = sizes.driveFiles,
+              check(node, pair: pair) == .on else { return nil }
+        if driveFiles >= localFiles, (sizes.driveBytes ?? 0) >= (sizes.localBytes ?? 0) {
+            return Status(text: "On Drive", symbol: "checkmark.circle.fill", tone: .drive,
+                          help: "Sizes measured on both sides match or Drive has more.")
+        }
+        return Status(text: "\((localFiles - driveFiles).formatted()) not on Drive", symbol: "clock", tone: .change,
+                      help: "From the last size measurement. The next backup's compare gives an exact count.")
+    }
+
+    private func uploadingFolders(_ pair: FolderPair) -> Set<String> {
+        guard let live = model.liveReport(for: profile.id),
+              let report = live.pairs.first(where: { $0.id == pair.id }) else { return [] }
+        var folders = Set<String>()
+        for file in report.currentUploads {
+            var path = ""
+            folders.insert("")
+            for part in file.name.split(separator: "/").dropLast() {
+                path = path.isEmpty ? String(part) : path + "/" + part
+                folders.insert(path)
+            }
+        }
+        return folders
+    }
+
+    private func fileCount(_ files: Int64?) -> String {
+        files.map { "\($0.formatted()) \($0 == 1 ? "file" : "files")" } ?? ""
+    }
+
+    // MARK: Save bar and footnote
+
+    private var saveBar: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "checklist").iconTint(.change).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Folder selection changed").font(.callout.weight(.semibold))
+                Text(changeSummary).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Revert") { draft = [:] }
+            Button("Save") { save() }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut("s")
+        }
+        .padding(10)
+        .background(.background.tertiary, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var changeSummary: String {
+        let before = model.selectedLocalBytes(for: profile)
+        let after = selectedBytes(for: editedProfile)
+        var text = "New folders inside ticked folders are backed up automatically."
+        if let before, let after {
+            text = "\(Format.bytes(after)) selected (was \(Format.bytes(before))). " + text
+        }
+        return text
+    }
+
+    private var footnote: some View {
+        HStack(spacing: 4) {
+            if let measured = inventory?.localMeasuredAt {
+                Text("Mac sizes \(measured.formatted(date: .abbreviated, time: .shortened))")
+            }
+            if let refreshed = inventory?.refreshedAt {
+                Text("· Drive sizes \(refreshed.formatted(date: .abbreviated, time: .shortened))")
+            } else {
+                Text("· Choose Refresh Sizes to measure Google Drive")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+
+    // MARK: Selection
+
+    private func pair(_ id: UUID) -> FolderPair? { profile.pairs.first { $0.id == id } }
+
+    /// The pair as it would be saved: whole folder minus the drafted exclusions.
+    private func effective(_ pair: FolderPair) -> FolderPair {
+        guard let excludes = draft[pair.id] else { return pair }
+        var copy = pair
+        copy.includeSubfolders = []
+        copy.excludedSubfolders = excludes.sorted()
+        return copy
+    }
+
+    private var editedProfile: Profile {
+        var copy = profile
+        copy.pairs = copy.pairs.map(effective)
+        return copy
+    }
+
+    private var hasChanges: Bool {
+        profile.pairs.contains { pair in
+            guard let excludes = draft[pair.id] else { return false }
+            return !pair.includeSubfolders.isEmpty || excludes != Set(pair.excludedSubfolders)
+        }
+    }
+
+    /// A pick list of top-level folders becomes "everything except the unpicked ones", so
+    /// folders added later are included.
+    private func startingExcludes(_ pair: FolderPair) -> Set<String> {
+        var excludes = Set(pair.excludedSubfolders)
+        guard !pair.includeSubfolders.isEmpty else { return excludes }
+        let picked = Set(pair.includeSubfolders)
+        for path in (inventory?.rows[pair.id] ?? [:]).keys where !path.isEmpty && !path.contains("/") && !picked.contains(path) {
+            excludes.insert(path)
+        }
+        return excludes
+    }
+
+    func check(_ node: FolderNode, pair: FolderPair) -> FolderCheck {
+        let pair = effective(pair)
+        if node.path.isEmpty {
+            return pair.includeSubfolders.isEmpty && pair.excludedSubfolders.isEmpty ? .on : .mixed
+        }
+        guard FolderSelection.isIncluded(node.path, in: pair) else { return .off }
+        return pair.excludedSubfolders.contains { $0.hasPrefix(node.path + "/") } ? .mixed : .on
+    }
+
+    private func canToggle(_ node: FolderNode, pair: FolderPair) -> Bool {
+        guard !node.path.isEmpty, inventory?.rows[pair.id] != nil, !Self.hasEncodedName(node.path) else { return false }
+        // A folder inside a left-out folder stays out; tick the parent instead.
+        let excludes = draft[pair.id] ?? startingExcludes(pair)
+        return !excludes.contains { node.path.hasPrefix($0 + "/") }
+    }
+
+    private func toggle(_ node: FolderNode, pair: FolderPair) {
+        guard canToggle(node, pair: pair) else { return }
+        var excludes = draft[pair.id] ?? startingExcludes(pair)
+        let turningOn = check(node, pair: pair) != .on
+        excludes = excludes.filter { !$0.hasPrefix(node.path + "/") }
+        if turningOn { excludes.remove(node.path) } else { excludes.insert(node.path) }
+        draft[pair.id] = excludes
+    }
+
+    private func save() {
+        model.savePairChanges(editedProfile, onSaved: { draft = [:] })
+    }
+
+    /// rclone shows characters macOS allows but Drive doesn't with lookalikes; those paths
+    /// wouldn't match an exclusion rule, so they can't be toggled here.
+    static func hasEncodedName(_ path: String) -> Bool {
+        path.unicodeScalars.contains { (0x2400...0x243F).contains($0.value) || (0xFF01...0xFF5E).contains($0.value) }
+    }
+
+    // MARK: Sizes
+
+    private func sizes(_ node: FolderNode) -> FolderSizes? { inventory?.rows[node.pairID]?[node.path] }
+
+    private func includedBytes(_ node: FolderNode, pair: FolderPair) -> Int64? {
+        let rows = inventory?.rows[pair.id] ?? [:]
+        let pair = effective(pair)
+        if node.path.isEmpty { return FolderSelection.selected(pair, rows: rows) { $0.localBytes } }
+        guard let full = rows[node.path]?.localBytes else { return nil }
+        guard FolderSelection.isIncluded(node.path, in: pair) else { return full }
+        let inside = pair.excludedSubfolders.filter { $0.hasPrefix(node.path + "/") }
+        let topmost = inside.filter { path in !inside.contains { path.hasPrefix($0 + "/") } }
+        return max(0, full - topmost.reduce(0) { $0 + (rows[$1]?.localBytes ?? 0) })
+    }
+
+    private func selectedBytes(for profile: Profile) -> Int64? {
+        var total: Int64 = 0
+        for pair in profile.pairs {
+            guard let bytes = FolderSelection.selected(pair, rows: inventory?.rows[pair.id] ?? [:], value: { $0.localBytes })
+            else { return nil }
+            total += bytes
+        }
+        return total
+    }
+
+    // MARK: Building
+
+    private var buildKey: BuildKey {
+        BuildKey(pairs: profile.pairs.map(\.id), measured: inventory?.localMeasuredAt, refreshed: inventory?.refreshedAt,
+                 rowCount: inventory?.rows.values.reduce(0) { $0 + $1.count } ?? 0,
+                 sort: sortOrder.map { "\($0.keyPath)\($0.order == .forward)" }.joined())
+    }
+
+    private func rebuild() {
+        nodes = profile.pairs.map { pair in
+            let rows = inventory?.rows[pair.id] ?? [:]
+            var children: [String: [String]] = [:]
+            for path in rows.keys where !path.isEmpty {
+                let parent = path.range(of: "/", options: .backwards).map { String(path[..<$0.lowerBound]) } ?? ""
+                children[parent, default: []].append(path)
+            }
+            func build(_ path: String, name: String) -> FolderNode {
+                let kids = (children[path] ?? []).map { child in
+                    build(child, name: child.range(of: "/", options: .backwards).map { String(child[$0.upperBound...]) } ?? child)
+                }
+                return FolderNode(pairID: pair.id, path: path, name: name, macBytes: rows[path]?.localBytes ?? 0,
+                                  children: kids.isEmpty ? nil : kids.sorted(using: sortOrder))
+            }
+            return build("", name: pair.displayName)
+        }
+    }
+
+    private func find(_ id: String) -> FolderNode? {
+        func search(_ list: [FolderNode]) -> FolderNode? {
+            for node in list {
+                if node.id == id { return node }
+                if let found = node.children.flatMap(search) { return found }
+            }
+            return nil
+        }
+        return search(nodes)
+    }
+
+    /// Reread each pair's "left to upload" list when the backup saves it.
+    private func watchPending() async {
+        var seen: [UUID: Date] = [:]
+        while !Task.isCancelled {
+            for pair in profile.pairs {
+                let modified = PendingFolders.modified(pair.id)
+                guard modified != seen[pair.id] else { continue }
+                seen[pair.id] = modified
+                let id = pair.id
+                let loaded = await Task.detached(priority: .utility) { PendingFolders.load(id) }.value
+                pending[pair.id] = loaded
+            }
+            try? await Task.sleep(for: .seconds(5))
+        }
+    }
+}

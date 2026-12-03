@@ -5,9 +5,48 @@ import Observation
 struct FolderSizes: Codable, Equatable, Sendable {
     var localBytes: Int64?
     var driveBytes: Int64?
+    var localFiles: Int64?
+    var driveFiles: Int64?
+}
+
+/// Which folders a pair backs up. A pick list (`includeSubfolders`) covers only those top-level
+/// folders; otherwise everything except `excludedSubfolders` (at any depth) is included.
+enum FolderSelection {
+    static func isExcluded(_ path: String, by excludes: some Collection<String>) -> Bool {
+        excludes.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+
+    static func isIncluded(_ path: String, in pair: FolderPair) -> Bool {
+        guard !path.isEmpty else { return true }
+        if isExcluded(path, by: pair.excludedSubfolders) { return false }
+        guard !pair.includeSubfolders.isEmpty else { return true }
+        let top = path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? path
+        return pair.includeSubfolders.contains(top)
+    }
+
+    /// The selected part of a measured tree, from folder totals alone.
+    static func selected(_ pair: FolderPair, rows: [String: FolderSizes], value: (FolderSizes) -> Int64?) -> Int64? {
+        guard let root = rows[""].flatMap(value) else { return nil }
+        var total = root
+        if !pair.includeSubfolders.isEmpty {
+            total = Set(pair.includeSubfolders).reduce(0) { $0 + (rows[$1].flatMap(value) ?? 0) }
+        }
+        let excludes = Set(pair.excludedSubfolders)
+        for path in excludes where !excludes.contains(where: { path.hasPrefix($0 + "/") }) {
+            let top = path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? path
+            guard pair.includeSubfolders.isEmpty || pair.includeSubfolders.contains(top) else { continue }
+            total -= rows[path].flatMap(value) ?? 0
+        }
+        return max(0, total)
+    }
 }
 
 struct FolderSizeInventory: Codable, Equatable, Sendable {
+    /// Bumped when the meaning of `rows` changes, so an old cache is measured again.
+    static let currentFormat = 2
+    var format: Int? = FolderSizeInventory.currentFormat
+    /// Every folder at every depth, keyed by pair and path ("" is the whole pair). Folders the
+    /// person unticked are measured too, so changing the selection needs no new scan.
     var rows: [UUID: [String: FolderSizes]] = [:]
     var refreshedAt: Date?
     var localMeasuredAt: Date?
@@ -16,7 +55,7 @@ struct FolderSizeInventory: Codable, Equatable, Sendable {
     var isRefreshing = false
     var progressMessage: String?
 
-    private enum CodingKeys: String, CodingKey { case rows, refreshedAt, localMeasuredAt, selectedLocalBytes, error }
+    private enum CodingKeys: String, CodingKey { case format, rows, refreshedAt, localMeasuredAt, selectedLocalBytes, error }
 }
 
 @MainActor @Observable
@@ -55,7 +94,7 @@ final class FolderSizeStore {
         for profile in profiles {
             let id = profile.id
             let remoteNames = Set(profile.pairs.map { $0.remote.lowercased() })
-            let scope = Scope(pairs: profile.pairs, connections: connections.filter { remoteNames.contains($0.name.lowercased()) }.sorted { $0.name < $1.name })
+            let scope = Scope(pairs: Self.measuredPairs(profile.pairs), connections: connections.filter { remoteNames.contains($0.name.lowercased()) }.sorted { $0.name < $1.name })
             guard scopes[id] != scope else { continue }
             cancel(id)
             discardTopLevelFolders(for: id)
@@ -63,11 +102,23 @@ final class FolderSizeStore {
             inventories[id] = nil
             guard let url = try? cacheURL(id), let data = try? Data(contentsOf: url),
                   let saved = try? JSONDecoder().decode(SavedInventory.self, from: data) else { continue }
-            if saved.scope == scope {
+            if saved.scope == scope, saved.inventory.format == FolderSizeInventory.currentFormat {
                 inventories[id] = saved.inventory
             } else {
                 try? FileManager.default.removeItem(at: url)
             }
+        }
+    }
+
+    /// Sizes don't depend on which folders are ticked, so a selection change keeps them.
+    private static func measuredPairs(_ pairs: [FolderPair]) -> [FolderPair] {
+        pairs.map { pair in
+            var copy = pair
+            copy.includeSubfolders = []
+            copy.excludedSubfolders = []
+            copy.name = ""
+            copy.mode = .update
+            return copy
         }
     }
 
@@ -80,7 +131,7 @@ final class FolderSizeStore {
     func loadFolderNames(for profile: Profile) {
         let id = profile.id
         let pairs = profile.pairs.filter { $0.includeSubfolders.isEmpty && topLevelFolders[$0.id] == nil }
-        guard !pairs.isEmpty, shallowTasks[id] == nil, scopes[id]?.pairs == profile.pairs else { return }
+        guard !pairs.isEmpty, shallowTasks[id] == nil, scopes[id]?.pairs == Self.measuredPairs(profile.pairs) else { return }
         shallowTasks[id] = Task.detached(priority: .utility) { [weak self] in
             for pair in pairs {
                 guard !Task.isCancelled else { return }
@@ -93,7 +144,7 @@ final class FolderSizeStore {
     }
 
     private func storeFolderNames(_ names: [String], for pair: FolderPair, profileID: UUID) {
-        guard !Task.isCancelled, scopes[profileID]?.pairs.contains(pair) == true else { return }
+        guard !Task.isCancelled, scopes[profileID]?.pairs.contains(Self.measuredPairs([pair])[0]) == true else { return }
         topLevelFolders[pair.id] = names
     }
 
@@ -115,7 +166,8 @@ final class FolderSizeStore {
 
     func refresh(_ profile: Profile, localOnly: Bool = false) {
         let id = profile.id
-        guard tasks[id] == nil, !profile.pairs.isEmpty, let scope = scopes[id], scope.pairs == profile.pairs else { return }
+        guard tasks[id] == nil, !profile.pairs.isEmpty, let scope = scopes[id],
+              scope.pairs == Self.measuredPairs(profile.pairs) else { return }
         let request = UUID()
         requests[id] = request
         var initial = inventories[id] ?? FolderSizeInventory()
@@ -126,13 +178,14 @@ final class FolderSizeStore {
         tasks[id] = Task.detached(priority: .utility) { [weak self] in
             var failures: [String] = []
             for onDrive in (localOnly ? [false] : [false, true]) {
-                var measurements: [UUID: [String: Int64]] = [:]
+                var measurements: [UUID: [String: FolderTotals]] = [:]
                 let side = onDrive ? "Google Drive" : "Mac"
                 for pair in profile.pairs {
                     guard !Task.isCancelled else { return }
                     await self?.progress("Measuring \(pair.displayName) on \(side)…", id: id, request: request)
                     do {
-                        measurements[pair.id] = try FolderInventory.scan(pair, onDrive: onDrive, cancelled: { Task.isCancelled })
+                        measurements[pair.id] = try FolderInventory.tree(pair, onDrive: onDrive, ignoringFolderSelection: true,
+                                                                         cancelled: { Task.isCancelled })
                     } catch {
                         guard !Task.isCancelled else { return }
                         failures.append("\(pair.displayName) (\(side)): \(error.localizedDescription)")
@@ -140,32 +193,38 @@ final class FolderSizeStore {
                 }
                 // Date each side independently. A partial scan cannot replace a complete measurement.
                 if measurements.count == profile.pairs.count {
-                    await self?.publish(measurements, onDrive: onDrive, id: id, request: request)
+                    await self?.publish(measurements, onDrive: onDrive, pairs: profile.pairs, id: id, request: request)
                 }
             }
             await self?.finish(errors: failures, id: id, request: request)
         }
     }
 
-    private func publish(_ measurements: [UUID: [String: Int64]], onDrive: Bool, id: UUID, request: UUID) {
+    private func publish(_ measurements: [UUID: [String: FolderTotals]], onDrive: Bool, pairs: [FolderPair],
+                         id: UUID, request: UUID) {
         guard requests[id] == request, var result = inventories[id] else { return }
-        var total: Int64 = 0
         for (pair, sizes) in measurements {
             let previous = result.rows[pair] ?? [:]
             var rows: [String: FolderSizes] = [:]
             for folder in Set(previous.keys).union(sizes.keys) {
                 var entry = previous[folder] ?? FolderSizes()
-                if onDrive { entry.driveBytes = sizes[folder] }
-                else { entry.localBytes = sizes[folder] }
+                if onDrive {
+                    entry.driveBytes = sizes[folder]?.bytes
+                    entry.driveFiles = sizes[folder]?.files
+                } else {
+                    entry.localBytes = sizes[folder]?.bytes
+                    entry.localFiles = sizes[folder]?.files
+                }
                 if entry.localBytes != nil || entry.driveBytes != nil { rows[folder] = entry }
             }
             result.rows[pair] = rows
-            if !onDrive { total += sizes.values.reduce(0, +) }
         }
         if onDrive { result.refreshedAt = Date() }
         else {
             result.localMeasuredAt = Date()
-            result.selectedLocalBytes = total
+            result.selectedLocalBytes = pairs.reduce(0) { total, pair in
+                total + (FolderSelection.selected(pair, rows: result.rows[pair.id] ?? [:]) { $0.localBytes } ?? 0)
+            }
         }
         inventories[id] = result
         persist(result, id: id)

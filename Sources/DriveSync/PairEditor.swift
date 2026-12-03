@@ -10,7 +10,6 @@ struct PairEditor: View {
     let profile: Profile
     @State var pair: FolderPair
 
-    @State private var choosingScope = false
     @State private var filtersText = ""
     @State private var browsing = false
     @State private var dropTargeted = false
@@ -73,14 +72,12 @@ struct PairEditor: View {
                     LabeledContent("Scope") {
                         Text(scopeSummary)
                     }
-                    Button("Folders to Back Up…") { choosingScope = true }
-                        .disabled(pair.source.isEmpty)
                 } header: {
                     Text("Folders to Back Up")
                 } footer: {
-                    Text(pair.includeSubfolders.isEmpty
-                         ? "New folders are included automatically unless they are inside an excluded folder."
-                         : "Only your selected top-level subfolders are backed up.")
+                    Text(isNew
+                         ? "The whole folder is backed up. After adding the pair, untick folders to leave out in the Folders list on the backup page."
+                         : "Tick and untick folders in the Folders list on the backup page. New folders inside ticked folders are backed up automatically.")
                         .foregroundStyle(.secondary)
                 }
 
@@ -141,13 +138,6 @@ struct PairEditor: View {
         .onAppear {
             filtersText = pair.filters.joined(separator: "\n")
             if pair.remote.isEmpty { pair.remote = model.connections.first?.name ?? "" }
-        }
-        .sheet(isPresented: $choosingScope) {
-            FolderScopeEditor(source: URL(fileURLWithPath: pair.source),
-                              onDone: { selection in
-                pair.includeSubfolders = selection.savedIncludes
-                pair.excludedSubfolders = selection.savedExcludes
-            }, selection: FolderScopeSelection(includes: pair.includeSubfolders, excludes: pair.excludedSubfolders))
         }
         .sheet(isPresented: $browsing) {
             DriveBrowser(remote: pair.remote, initialPath: pair.destination) { path in
