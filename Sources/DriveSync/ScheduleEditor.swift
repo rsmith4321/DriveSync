@@ -58,14 +58,14 @@ struct ScheduleEditor: View {
 
                 Section {
                     LabeledContent("Command") {
-                        Text("drivesync run --profile \"\(profile.name)\"")
+                        Text("shootcal-backup run --profile \"\(profile.name)\"")
                             .font(.system(.body, design: .monospaced))
                             .textSelection(.enabled)
                     }
                     HStack {
                         Button("Copy Command") {
                             NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString("drivesync run --profile \"\(profile.name)\"", forType: .string)
+                            NSPasteboard.general.setString("shootcal-backup run --profile \"\(profile.name)\"", forType: .string)
                         }
                         Button(cliPath == nil ? "Install Command-Line Tool" : "Reinstall Command-Line Tool") { installCLI() }
                         if let cliPath { Text("Installed at \(cliPath)").font(.caption).foregroundStyle(.secondary) }

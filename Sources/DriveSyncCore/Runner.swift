@@ -352,7 +352,7 @@ public enum RunStore {
                 }
             }
         } catch {
-            NSLog("DriveSync could not update the waiting retry after disabling its schedule.")
+            NSLog("ShootCal Backup could not update the waiting retry after disabling its schedule.")
         }
     }
 
@@ -361,7 +361,7 @@ public enum RunStore {
         var report = job.report
         report.resumeAt = nil
         let notice = report.googleDriveLimit?.description ?? "Google Drive limited this backup."
-        report.message = "\(notice) DriveSync couldn't start its automatic retry. Run the backup again when the limit clears."
+        report.message = "\(notice) ShootCal Backup couldn't start its automatic retry. Run the backup again when the limit clears."
         if try activeReport()?.id == report.id {
             try finish(&report)
         } else {
@@ -678,7 +678,7 @@ public enum RunStore {
                     job.requestRateRetries = nil
                 }
                 job.report.resumeAt = Date().addingTimeInterval(retryDelay)
-                job.report.message = "\(limitMessage) DriveSync will try again automatically."
+                job.report.message = "\(limitMessage) ShootCal Backup will try again automatically."
                 for i in job.report.pairs.indices where job.report.pairs[i].state != .complete {
                     job.report.pairs[i].state = .pending
                 }

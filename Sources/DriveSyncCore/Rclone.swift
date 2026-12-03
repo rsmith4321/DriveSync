@@ -77,7 +77,7 @@ enum Rclone {
         if let gate {
             // EOF from a lost worker must stop the launcher before rclone can touch Drive.
             guard fcntl(gate.fileHandleForWriting.fileDescriptor, F_SETFD, FD_CLOEXEC) == 0 else {
-                throw fail("DriveSync couldn't secure the upload process.")
+                throw fail("ShootCal Backup couldn't secure the upload process.")
             }
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
             launcher = ["-c", "IFS= read -r start && [ \"$start\" = start ] || exit 1; exec \"$@\" </dev/null",

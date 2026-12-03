@@ -13,7 +13,7 @@ extension Engine {
               !path.unicodeScalars.contains(where: {
                   CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)
               }) else {
-            throw fail("DriveSync couldn't save this path as an exclusion. Filter paths must be relative and contain no line breaks or control characters.")
+            throw fail("ShootCal Backup couldn't save this path as an exclusion. Filter paths must be relative and contain no line breaks or control characters.")
         }
         if folder { return literalFolderExclusionRule(path) }
         var pattern = escapeGlob(path)

@@ -82,7 +82,7 @@ struct ConnectionsView: View {
                 }
             }
         } message: {
-            Text("DriveSync forgets this sign-in. Nothing in Google Drive changes.")
+            Text("ShootCal Backup forgets this sign-in. Nothing in Google Drive changes.")
         }
     }
 }
@@ -132,7 +132,7 @@ struct ConnectSheet: View {
                     .pickerStyle(.segmented)
                     Text(fullAccess
                          ? "Browse existing folders and compare against files already on Drive. Google grants this connection access to all Drive files that your account can manage."
-                         : "Use a new backup folder created in DriveSync. This connection can access files and folders created with this OAuth client. Your existing Drive folders may not appear.")
+                         : "Use a new backup folder created in ShootCal Backup. This connection can access files and folders created with this OAuth client. Your existing Drive folders may not appear.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -143,7 +143,7 @@ struct ConnectSheet: View {
             if signIn != nil {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Finish Google consent in your browser, then return to DriveSync.")
+                    Text("Finish Google consent in your browser, then return to ShootCal Backup.")
                         .font(.callout)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -218,7 +218,7 @@ struct ImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Import from rclone").font(.title2.weight(.semibold))
-            Text("Choose a Google Drive remote with a saved sign-in. DriveSync uses its existing access and settings. If you need to locate the config file, run rclone config file in Terminal.")
+            Text("Choose a Google Drive remote with a saved sign-in. ShootCal Backup uses its existing access and settings. If you need to locate the config file, run rclone config file in Terminal.")
                 .foregroundStyle(.secondary)
             HStack {
                 Text(config.path).font(.callout).lineLimit(1).truncationMode(.middle)

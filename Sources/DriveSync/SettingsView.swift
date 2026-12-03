@@ -13,7 +13,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Open DriveSync at login", isOn: $openAtLogin)
+                Toggle("Open ShootCal Backup at login", isOn: $openAtLogin)
                     .onChange(of: openAtLogin) { _, on in setOpenAtLogin(on) }
             } footer: {
                 Text("Nightly backups run without the app open. This only keeps the menu bar status handy.")
@@ -40,7 +40,7 @@ struct SettingsView: View {
             }
 
             Section {
-                LabeledContent("drivesync") {
+                LabeledContent("shootcal-backup") {
                     if let cliPath {
                         Text(cliPath).foregroundStyle(.secondary).textSelection(.enabled)
                     } else {
@@ -53,7 +53,7 @@ struct SettingsView: View {
             } header: {
                 Text("Command Line")
             } footer: {
-                Text("Run “drivesync help” in Terminal for commands, such as starting a backup at the end of another job.")
+                Text("Run “shootcal-backup help” in Terminal for commands, such as starting a backup at the end of another job.")
                     .foregroundStyle(.secondary)
             }
         }

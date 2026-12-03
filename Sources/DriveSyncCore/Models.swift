@@ -213,7 +213,7 @@ public struct GoogleDriveLimit: Codable, Hashable, Sendable {
 
     public var description: String {
         switch kind {
-        case .requestRate: "Google Drive rate-limited DriveSync's requests."
+        case .requestRate: "Google Drive rate-limited ShootCal Backup's requests."
         case .uploadLimit: "Google Drive reported an upload limit."
         }
     }

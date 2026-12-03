@@ -759,10 +759,10 @@ struct LogReader {
             return "Google Drive reported a quota error that needs attention."
         }
         if lower.contains("permission denied") || lower.contains("operation not permitted") {
-            return "DriveSync couldn't read a file on the Mac. Check Full Disk Access in System Settings → Privacy & Security."
+            return "ShootCal Backup couldn't read a file on the Mac. Check Full Disk Access in System Settings → Privacy & Security."
         }
         if lower.contains("insufficientpermissions") || lower.contains("insufficientfilepermissions") || lower.contains("forbidden") {
-            return "This connection isn't allowed to change that Drive folder. Use a connection with full Drive access, or pick a folder DriveSync made."
+            return "This connection isn't allowed to change that Drive folder. Use a connection with full Drive access, or pick a folder ShootCal Backup made."
         }
         if lower.contains("no such host") || lower.contains("network is unreachable") || lower.contains("timeout")
             || lower.contains("connection reset") || lower.contains("dial tcp") {

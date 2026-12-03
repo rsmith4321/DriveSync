@@ -29,7 +29,7 @@ struct ReportsView: View {
                     ScrollView { ReportDetail(report: report).padding(20) }
                 } else {
                     ContentUnavailableView("No backups yet", systemImage: "clock.arrow.circlepath",
-                                           description: Text("Each backup is listed here when it ends. DriveSync keeps 90 days."))
+                                           description: Text("Each backup is listed here when it ends. ShootCal Backup keeps 90 days."))
                 }
             }
             .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)

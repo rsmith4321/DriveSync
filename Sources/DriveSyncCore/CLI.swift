@@ -178,7 +178,7 @@ public enum CLI {
             if runsBackups {
                 WorkerLife.record("It ended with an error: \(error.localizedDescription)")
             } else {
-                fputs("drivesync: \(error.localizedDescription)\n", stderr)
+                fputs("shootcal-backup: \(error.localizedDescription)\n", stderr)
             }
             return 1
         }

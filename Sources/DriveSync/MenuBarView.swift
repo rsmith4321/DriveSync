@@ -24,7 +24,7 @@ struct MenuBarView: View {
         }
 
         Divider()
-        Button("Open DriveSync") {
+        Button("Open ShootCal Backup") {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -34,7 +34,7 @@ struct MenuBarView: View {
         }
         .keyboardShortcut(",")
         Divider()
-        Button("Quit DriveSync") { NSApp.terminate(nil) }
+        Button("Quit ShootCal Backup") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
         Text("Uploads keep running after you quit")
     }

@@ -16,7 +16,7 @@ struct GoogleDriveSetupGuide: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Google Drive Setup").font(.title2.weight(.semibold))
-                Text("Create Google OAuth credentials once, then use them to sign in from DriveSync.")
+                Text("Create Google OAuth credentials once, then use them to sign in from ShootCal Backup.")
                     .foregroundStyle(.secondary)
                 Picker("Setup method", selection: $setup) {
                     ForEach(Setup.allCases) { Text($0.rawValue).tag($0) }
@@ -31,7 +31,7 @@ struct GoogleDriveSetupGuide: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if setup == .personal { personalSteps } else { manualSteps }
-                    step(setup == .personal ? 3 : 6, "Sign in from DriveSync",
+                    step(setup == .personal ? 3 : 6, "Sign in from ShootCal Backup",
                          "Open Connections → Connect Google Drive. Choose the downloaded client JSON or enter the Client ID and Client secret. Keep the file and secret private. Select the Drive access you need, then click Sign In with Google and complete consent in your browser.")
                     step(setup == .personal ? 4 : 7, "Check your connection",
                          "Confirm the connection appears under Connections. In a folder pair, select that connection and click Browse next to Folder in Drive. Limited access can start with an empty list. Create a new backup folder there, then run Compare to check the pair before backing up.")
@@ -71,7 +71,7 @@ struct GoogleDriveSetupGuide: View {
     private var manualSteps: some View {
         VStack(alignment: .leading, spacing: 18) {
             step(1, "Choose a Google Cloud project",
-                 "Select an existing project you manage or create one named DriveSync. Keep the same project selected throughout setup.",
+                 "Select an existing project you manage or create one named ShootCal Backup. Keep the same project selected throughout setup.",
                  linkTitle: "Open Google Cloud Projects", url: "https://console.cloud.google.com/cloud-resource-manager")
             link("Create a Cloud Project", "https://console.cloud.google.com/projectcreate")
                 .padding(.leading, 32)
@@ -84,7 +84,7 @@ struct GoogleDriveSetupGuide: View {
             link("Open Audience", "https://console.cloud.google.com/auth/audience")
                 .padding(.leading, 32)
             step(4, "Choose and declare the Drive scope",
-                 "In Data Access, choose Add or Remove Scopes and add the scope matching the access you select in DriveSync. Choose Limited for a fresh backup folder created in DriveSync. Full allows browsing existing folders and comparing existing files. Google classifies full Drive access as restricted.",
+                 "In Data Access, choose Add or Remove Scopes and add the scope matching the access you select in ShootCal Backup. Choose Limited for a fresh backup folder created in ShootCal Backup. Full allows browsing existing folders and comparing existing files. Google classifies full Drive access as restricted.",
                  linkTitle: "Open Data Access", url: "https://console.cloud.google.com/auth/scopes")
             VStack(alignment: .leading, spacing: 4) {
                 LabeledContent("Limited") { Text("https://www.googleapis.com/auth/drive.file") }

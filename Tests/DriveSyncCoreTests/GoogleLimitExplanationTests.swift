@@ -12,7 +12,7 @@ struct GoogleLimitExplanationTests {
         #expect(copy.detail.contains("Google Drive for desktop"))
         #expect(copy.detail.contains("other apps, and other devices"))
         #expect(copy.detail.contains("reset time"))
-        #expect(copy.detail.contains("DriveSync will try again"))
+        #expect(copy.detail.contains("ShootCal Backup will try again"))
     }
 
     @Test func requestThrottleIsSeparateFromDailyUploadLimit() {
@@ -20,7 +20,7 @@ struct GoogleLimitExplanationTests {
         #expect(copy.title.contains("throttled requests"))
         #expect(copy.summary.contains("temporarily"))
         #expect(!copy.summary.contains("750 GB"))
-        #expect(copy.detail.contains("scheduled by DriveSync"))
+        #expect(copy.detail.contains("scheduled by ShootCal Backup"))
     }
 
     @Test func quotaRowsDistinguishInterruptedQueuedAndCompletedFolders() {

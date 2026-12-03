@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build and sign DriveSync.app with the pinned rclone engine.
+# Build and sign ShootCal Backup.app with the pinned rclone engine.
 #   SIGN_IDENTITY   codesign identity (default: the first "Developer ID Application", else ad hoc)
 #   NOTARY_PROFILE  notarytool keychain profile; when set, the app is notarized and stapled
 set -euo pipefail
@@ -11,10 +11,10 @@ bash scripts/prepare-engine.sh
 swift build -c release --arch arm64
 bin=$(swift build -c release --arch arm64 --show-bin-path)
 
-app=build/DriveSync.app
+app="build/ShootCal Backup.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin/DriveSync" "$app/Contents/MacOS/DriveSync"
+cp "$bin/DriveSync" "$app/Contents/MacOS/ShootCal Backup"
 cp Vendor/rclone "$app/Contents/MacOS/rclone"
 # Validate both native executables before signing or notarizing the app.
 for executable in "$app"/Contents/MacOS/*; do
@@ -33,10 +33,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.ryansmithphotography.drivesync</string>
-  <key>CFBundleName</key><string>DriveSync</string>
-  <key>CFBundleDisplayName</key><string>DriveSync</string>
-  <key>CFBundleExecutable</key><string>DriveSync</string>
+  <key>CFBundleIdentifier</key><string>com.shootcal.backup</string>
+  <key>CFBundleName</key><string>ShootCal Backup</string>
+  <key>CFBundleDisplayName</key><string>ShootCal Backup</string>
+  <key>CFBundleExecutable</key><string>ShootCal Backup</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
@@ -45,7 +45,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSRequiresNativeExecution</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>MIT License. Includes rclone (MIT).</string>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Ryan Smith Photography, LLC, the makers of ShootCal. MIT License. Includes rclone (MIT).</string>
 </dict>
 </plist>
 PLIST
@@ -64,7 +64,7 @@ codesign --verify --deep --strict "$app"
 echo "Signed with: $identity"
 
 if [[ -n "${NOTARY_PROFILE:-}" ]]; then
-  zip=build/DriveSync-$version-Apple-Silicon.zip
+  zip="build/ShootCal-Backup-$version-Apple-Silicon.zip"
   ditto -c -k --norsrc --keepParent "$app" "$zip"
   xcrun notarytool submit "$zip" --keychain-profile "$NOTARY_PROFILE" --wait
   xcrun stapler staple "$app"

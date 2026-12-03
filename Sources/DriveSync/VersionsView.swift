@@ -111,7 +111,7 @@ struct VersionsView: View {
         let panel = NSSavePanel()
         panel.title = "Save Restored Copy"
         panel.prompt = "Restore"
-        panel.message = "Choose a new filename or an empty destination. DriveSync keeps existing files."
+        panel.message = "Choose a new filename or an empty destination. ShootCal Backup keeps existing files."
         panel.nameFieldStringValue = item.name
         guard panel.runModal() == .OK, let output = panel.url else { return }
         restored = nil; error = nil

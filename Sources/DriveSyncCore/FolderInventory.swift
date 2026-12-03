@@ -193,7 +193,7 @@ public enum FolderInventory {
     }
 
     private static func invalidListing() -> Error {
-        fail("DriveSync couldn't read a complete folder inventory.")
+        fail("ShootCal Backup couldn't read a complete folder inventory.")
     }
 
     private static func readListing(_ arguments: [String], environment: [String: String],

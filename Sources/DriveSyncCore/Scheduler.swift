@@ -2,7 +2,7 @@ import Foundation
 
 /// Nightly runs use one launchd agent per backup, so they work with the app closed.
 public enum Scheduler {
-    public static let bundleID = "com.ryansmithphotography.drivesync"
+    public static let bundleID = Brand.bundleID
 
     static func label(_ id: UUID) -> String { "\(bundleID).nightly.\(id.uuidString.lowercased())" }
 
@@ -37,7 +37,7 @@ public enum Scheduler {
         }
         let allowAnyPath = ProcessInfo.processInfo.environment["DRIVESYNC_ALLOW_ANY_PATH"] == "1"
         guard Paths.isInstalledApp || allowAnyPath else {
-            throw fail("Move DriveSync to your Applications folder before turning on nightly backups.")
+            throw fail("Move ShootCal Backup to your Applications folder before turning on nightly backups.")
         }
         let url = plistURL(profile.id)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -70,7 +70,7 @@ public enum Scheduler {
                 try JSON.write(RunStore.lastDueDate(profile.schedule, now: Date()), to: cursor)
             }
             guard launchctl(["bootstrap", domain, url.path]) == 0 else {
-                throw fail("macOS didn't allow the nightly backup. Check System Settings → General → Login Items & Extensions, and allow DriveSync.")
+                throw fail("macOS didn't allow the nightly backup. Check System Settings → General → Login Items & Extensions, and allow ShootCal Backup.")
             }
         } catch {
             if let previous {
@@ -103,18 +103,18 @@ public enum Scheduler {
     // MARK: Command-line tool
 
     public static var cliCandidates: [URL] {
-        [URL(fileURLWithPath: "/usr/local/bin/drivesync"),
-         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/drivesync")]
+        [URL(fileURLWithPath: "/usr/local/bin/\(Brand.command)"),
+         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/\(Brand.command)")]
     }
 
     public static var installedCLI: URL? {
         cliCandidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
-    /// Installs a small `drivesync` script that calls this app, for use from other scripts.
+    /// Installs a small `shootcal-backup` script that calls this app, for use from other scripts.
     @discardableResult
     public static func installCLI() throws -> URL {
-        let header = "#!/bin/sh\n# Installed by DriveSync. Runs DriveSync's command-line mode.\n"
+        let header = "#!/bin/sh\n# Installed by ShootCal Backup. Runs ShootCal Backup's command-line mode.\n"
         let path = Paths.executable.path.replacingOccurrences(of: "'", with: "'\\''")
         let script = header + "exec '\(path)' \"$@\"\n"
         for url in cliCandidates {
@@ -134,6 +134,6 @@ public enum Scheduler {
                 return url
             } catch { continue }
         }
-        throw fail("DriveSync couldn't install the command-line tool.")
+        throw fail("ShootCal Backup couldn't install the command-line tool.")
     }
 }

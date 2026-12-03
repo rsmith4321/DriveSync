@@ -164,12 +164,12 @@ struct GoogleLimitNotice: View {
                 Text(explanation.summary)
                 if report.state == .quota && report.backupSettingsChanged != true {
                     if let next = report.resumeAt {
-                        Text("Next DriveSync check \(next.formatted(date: .abbreviated, time: .shortened)).")
+                        Text("Next ShootCal Backup check \(next.formatted(date: .abbreviated, time: .shortened)).")
                     } else if let message = report.message {
                         Text(message)
                     }
                 } else if report.state.isActive && limit?.retrying == true && report.backupSettingsChanged != true {
-                    Text("DriveSync is retrying. You can leave this backup running.")
+                    Text("ShootCal Backup is retrying. You can leave this backup running.")
                 }
                 if let limit {
                     Text("Last reported \(limit.lastSeenAt.formatted(date: .abbreviated, time: .shortened)).")
@@ -225,15 +225,15 @@ struct GoogleLimitExplanation {
         case .uploadLimit:
             title = "Google Drive reported an upload limit"
             summary = "Google Workspace allows 750 GB of uploads and copies per user per day across My Drive and shared drives."
-            detail = "Uploads and copies from Google Drive for desktop, other apps, and other devices using this account count toward the same limit. Google doesn’t share your exact usage or reset time with DriveSync. The next check shows when DriveSync will try again."
+            detail = "Uploads and copies from Google Drive for desktop, other apps, and other devices using this account count toward the same limit. Google doesn’t share your exact usage or reset time with ShootCal Backup. The next check shows when ShootCal Backup will try again."
         case .requestRate:
             title = "Google Drive throttled requests"
-            summary = "Google temporarily limited how often DriveSync could make requests."
-            detail = "Request throttling is separate from the daily limit on upload and copy size. DriveSync waits before retrying. The next check is scheduled by DriveSync."
+            summary = "Google temporarily limited how often ShootCal Backup could make requests."
+            detail = "Request throttling is separate from the daily limit on upload and copy size. ShootCal Backup waits before retrying. The next check is scheduled by ShootCal Backup."
         case nil:
             title = "Google Drive limited this backup"
             summary = "Google Drive reported a limit for this run."
-            detail = "Google may temporarily throttle requests or stop uploads when the daily upload limit is reached. This report records the time DriveSync plans to check again when a retry is scheduled."
+            detail = "Google may temporarily throttle requests or stop uploads when the daily upload limit is reached. This report records the time ShootCal Backup plans to check again when a retry is scheduled."
         }
     }
 }

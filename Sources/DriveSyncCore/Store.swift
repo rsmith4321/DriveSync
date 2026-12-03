@@ -1,7 +1,7 @@
 import Foundation
 
 /// File locations and JSON persistence. Everything lives in
-/// `~/Library/Application Support/DriveSync` (or `$DRIVESYNC_HOME` for tests).
+/// `~/Library/Application Support/ShootCal Backup` (or `$DRIVESYNC_HOME` for tests).
 /// No token or secret is ever written here; those stay in the Keychain.
 public enum Paths {
     public static var home: URL {
@@ -9,7 +9,13 @@ public enum Paths {
             return URL(fileURLWithPath: custom, isDirectory: true)
         }
         return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/DriveSync", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/\(Brand.supportFolder)", isDirectory: true)
+    }
+
+    /// Where the app kept its files under its earlier name.
+    public static var legacyHome: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/\(Brand.legacySupportFolder)", isDirectory: true)
     }
 
     public static func directory(_ name: String) throws -> URL {
@@ -45,7 +51,7 @@ public enum Paths {
         candidates.append(dir.appendingPathComponent("Vendor/rclone"))
         #endif
         if let found = candidates.first(where: { fm.isExecutableFile(atPath: $0.path) }) { return found }
-        throw fail("The bundled rclone engine is missing. Reinstall DriveSync.")
+        throw fail("The bundled rclone engine is missing. Reinstall ShootCal Backup.")
     }
 
     public static var isInstalledApp: Bool {
@@ -76,7 +82,7 @@ enum JSON {
         do {
             return try decoder.decode(type, from: data)
         } catch {
-            throw fail("A DriveSync settings file is damaged: \(url.lastPathComponent)")
+            throw fail("A ShootCal Backup settings file is damaged: \(url.lastPathComponent)")
         }
     }
 
@@ -109,13 +115,13 @@ public final class FileLock {
 
     public static func tryAcquire(at url: URL) throws -> FileLock? {
         let fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw fail("DriveSync could not open its lock file.") }
+        guard fd >= 0 else { throw fail("ShootCal Backup could not open its lock file.") }
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
             let cause = errno
             if cause == EINTR { continue }
             close(fd)
             if cause == EWOULDBLOCK { return nil }
-            throw fail("DriveSync couldn't lock its settings.")
+            throw fail("ShootCal Backup couldn't lock its settings.")
         }
         return FileLock(fd: fd)
     }
@@ -123,11 +129,11 @@ public final class FileLock {
     public static func acquire(_ name: String) throws -> FileLock {
         let url = try Paths.directory("runtime").appendingPathComponent(name)
         let fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw fail("DriveSync could not open its lock file.") }
+        guard fd >= 0 else { throw fail("ShootCal Backup could not open its lock file.") }
         while flock(fd, LOCK_EX) != 0 {
             if errno == EINTR { continue }
             close(fd)
-            throw fail("DriveSync couldn't lock its settings.")
+            throw fail("ShootCal Backup couldn't lock its settings.")
         }
         return FileLock(fd: fd)
     }
@@ -226,7 +232,7 @@ public enum ProfileStore {
     }
 
     private static func unverifiedOverlap(_ pair: FolderPair, _ existing: FolderPair, backupName: String) -> DriveSyncError {
-        fail("DriveSync couldn't verify that “\(pair.remote):\(pair.destination)” and “\(existing.remote):\(existing.destination)” in “\(backupName)” are separate Drive folders. Use one connection for folders on the same Drive. If these are different Drives, check both connections or choose different folder paths before running this backup.")
+        fail("ShootCal Backup couldn't verify that “\(pair.remote):\(pair.destination)” and “\(existing.remote):\(existing.destination)” in “\(backupName)” are separate Drive folders. Use one connection for folders on the same Drive. If these are different Drives, check both connections or choose different folder paths before running this backup.")
     }
 
     /// Validates and saves a profile, then installs or removes its nightly schedule.

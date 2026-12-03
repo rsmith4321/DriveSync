@@ -26,7 +26,7 @@ final class SleepAssertion {
         guard enabled else { return }
         active = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
                                              IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                             "DriveSync is backing up to Google Drive" as CFString, &id) == kIOReturnSuccess
+                                             "ShootCal Backup is backing up to Google Drive" as CFString, &id) == kIOReturnSuccess
     }
 
     deinit {
@@ -68,11 +68,11 @@ enum Spawn {
     /// Terminate rclone when an executing backup disappears, including after SIGKILL.
     /// Start times keep the watcher from signaling a process that later reused a PID.
     static func protectEngine(_ engine: Process) throws {
-        guard engine.isRunning else { throw fail("DriveSync couldn't start the upload process.") }
+        guard engine.isRunning else { throw fail("ShootCal Backup couldn't start the upload process.") }
         let owner = getpid()
         let child = engine.processIdentifier
-        guard let ownerStamp = processStamp(owner) else { throw fail("DriveSync couldn't monitor the upload process.") }
-        guard let childStamp = processStamp(child) else { throw fail("DriveSync couldn't monitor the upload process.") }
+        guard let ownerStamp = processStamp(owner) else { throw fail("ShootCal Backup couldn't monitor the upload process.") }
+        guard let childStamp = processStamp(child) else { throw fail("ShootCal Backup couldn't monitor the upload process.") }
         try JSON.write(EngineProcess(pid: child, stamp: childStamp, owner: owner, ownerStamp: ownerStamp), to: engineURL)
         try detached(["__engine-watch", String(owner), ownerStamp, String(child), childStamp])
     }
@@ -187,7 +187,7 @@ enum Spawn {
         defer { argv.forEach { free($0) } }
         var pid: pid_t = 0
         let status = posix_spawn(&pid, path, &actions, &attr, argv, environ)
-        guard status == 0 else { throw fail("DriveSync couldn't start the background upload (error \(status)).") }
+        guard status == 0 else { throw fail("ShootCal Backup couldn't start the background upload (error \(status)).") }
         DispatchQueue.global().async { var s: Int32 = 0; waitpid(pid, &s, 0) }
     }
 }

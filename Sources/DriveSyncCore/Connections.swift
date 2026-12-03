@@ -18,7 +18,7 @@ public struct DesktopOAuthClient: Sendable {
               let client = try? JSONDecoder().decode(Download.self, from: bytes).installed,
               !client.client_secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               client.client_id.hasSuffix(".apps.googleusercontent.com") else {
-            throw fail("Choose a Desktop app OAuth client JSON. Web clients, API keys, and service account files cannot sign in to DriveSync.")
+            throw fail("Choose a Desktop app OAuth client JSON. Web clients, API keys, and service account files cannot sign in to ShootCal Backup.")
         }
         return DesktopOAuthClient(clientID: client.client_id, clientSecret: client.client_secret)
     }
@@ -34,7 +34,7 @@ public struct Connection: Codable, Hashable, Identifiable, Sendable {
     public var id: String { name }
 
     public var accessDescription: String {
-        scope == "drive" ? "Full Drive access" : "Only files DriveSync made"
+        scope == "drive" ? "Full Drive access" : "Only files ShootCal Backup made"
     }
 }
 
@@ -180,7 +180,7 @@ public enum Connections {
         }
         for (key, value) in settings {
             guard allowedKeys.contains(key) else {
-                throw fail("This remote uses a setting DriveSync doesn't support (\(key)). Use Connect Google Drive instead.")
+                throw fail("This remote uses a setting ShootCal Backup doesn't support (\(key)). Use Connect Google Drive instead.")
             }
             guard !value.contains("\0") else { throw fail("A remote setting has invalid characters.") }
         }
@@ -229,7 +229,7 @@ public enum Connections {
     static func dump(_ config: URL) throws -> [String: [String: String]] {
         let result = try Rclone.capture(["--config", config.path, "--ask-password=false", "config", "dump"])
         guard result.status == 0 else {
-            throw fail("DriveSync couldn't read \(config.path). If the rclone config is encrypted, use Connect Google Drive instead.")
+            throw fail("ShootCal Backup couldn't read \(config.path). If the rclone config is encrypted, use Connect Google Drive instead.")
         }
         guard let object = try? JSONSerialization.jsonObject(with: result.stdout) as? [String: [String: Any]] else {
             throw fail("The rclone config file couldn't be read.")
@@ -293,9 +293,9 @@ public enum Connections {
         guard result.status == 0 else {
             if let limit = LogReader.googleLimitMessage(in: result.stderr) { throw fail(limit) }
             if path.isEmpty {
-                throw fail("DriveSync couldn't list your Drive. Check your internet connection, or reconnect “\(name)”.")
+                throw fail("ShootCal Backup couldn't list your Drive. Check your internet connection, or reconnect “\(name)”.")
             }
-            throw fail("DriveSync couldn't open that folder. It may have been moved, or this connection can't see it.")
+            throw fail("ShootCal Backup couldn't open that folder. It may have been moved, or this connection can't see it.")
         }
         struct Entry: Decodable { let Name: String; let Path: String }
         let entries = try JSONDecoder().decode([Entry].self, from: result.stdout)
@@ -311,7 +311,7 @@ public enum Connections {
                                         environment: env, timeout: 60)
         try Task.checkCancellation()
         guard result.status == 0 else {
-            throw fail(LogReader.googleLimitMessage(in: result.stderr) ?? "DriveSync couldn't create that folder.")
+            throw fail(LogReader.googleLimitMessage(in: result.stderr) ?? "ShootCal Backup couldn't create that folder.")
         }
     }
 }

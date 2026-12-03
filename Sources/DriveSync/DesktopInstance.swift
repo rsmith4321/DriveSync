@@ -9,8 +9,8 @@ final class DesktopInstance: NSObject {
 
     // The visible app belongs to the macOS user, even when a copy points at alternate backup settings.
     private static let productionLockDirectory = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/DriveSync/runtime", isDirectory: true)
-    private static let reopenNotification = Notification.Name("DriveSyncDesktopReopen")
+        .appendingPathComponent("Library/Application Support/\(Brand.supportFolder)/runtime", isDirectory: true)
+    private static let reopenNotification = Notification.Name("ShootCalBackupDesktopReopen")
 
     private let center = DistributedNotificationCenter.default()
     private let lockDirectory: URL

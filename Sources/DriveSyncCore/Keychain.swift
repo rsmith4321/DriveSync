@@ -4,7 +4,7 @@ import Security
 /// Drive connection settings (including the OAuth token) are stored as one
 /// generic-password item per connection in the login Keychain.
 enum Keychain {
-    static let service = "DriveSync Google Drive connection"
+    static let service = "ShootCal Backup Google Drive connection"
 
     static func read(_ account: String) throws -> Data {
         let query: [String: Any] = [
@@ -20,7 +20,7 @@ enum Keychain {
             if status == errSecItemNotFound {
                 throw fail("The Google Drive connection “\(account)” is missing from your Keychain. Connect it again.")
             }
-            throw fail("DriveSync couldn't read the Google Drive connection “\(account)” from your Keychain. Unlock the login keychain and try again.")
+            throw fail("ShootCal Backup couldn't read the Google Drive connection “\(account)” from your Keychain. Unlock the login keychain and try again.")
         }
         return data
     }
@@ -36,12 +36,12 @@ enum Keychain {
         if status == errSecItemNotFound {
             var add = base
             add[kSecValueData as String] = data
-            add[kSecAttrLabel as String] = "DriveSync: \(account)"
+            add[kSecAttrLabel as String] = "ShootCal Backup: \(account)"
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
             status = SecItemAdd(add as CFDictionary, nil)
         }
         guard status == errSecSuccess else {
-            throw fail("DriveSync couldn't save the connection in your Keychain (error \(status)).")
+            throw fail("ShootCal Backup couldn't save the connection in your Keychain (error \(status)).")
         }
     }
 
