@@ -16,7 +16,7 @@ public enum CLI {
     static let usage = """
     Usage: \(Brand.command) <command> [options]
 
-      run --profile NAME          Back up now (each pair in its Update or Mirror mode) and
+      run --profile NAME          Back up now (each folder in its Update or Mirror mode) and
                                   wait. Uses the backup's time limit. Exit 0 when complete.
       compare --profile NAME      Preview uploads, retained newer Drive files, new
                                   folders, and Mirror removals (dry run).
@@ -25,10 +25,10 @@ public enum CLI {
                                   Past runs (kept for 90 days).
       list                        Backups and Google Drive connections.
       add --profile NAME --source PATH --drive REMOTE:FOLDER [--only SUB1,SUB2] [--exclude-folder PATH] [--mirror] [--checksum]
-                                  Add a folder pair (creates the backup if needed). Repeat
+                                  Add a folder to a backup (creates it if needed). Repeat
                                   --exclude-folder for each source-relative folder to skip.
       mode --profile NAME update|mirror [--pair NAME]
-                                  Switch a backup's pairs between Update (never deletes
+                                  Switch a backup's folders between Update (never deletes
                                   on Drive) and Mirror (files gone from the Mac move to
                                   _Replaced on Drive; more than 1,000 needs a review).
       pause | resume | stop       Control the running backup.
@@ -149,7 +149,7 @@ public enum CLI {
                     profile.pairs[i].mode = mode
                     changed += 1
                 }
-                guard changed > 0 else { throw fail("“\(name)” has no folder pair called “\(only ?? "")”.") }
+                guard changed > 0 else { throw fail("“\(name)” has no folder called “\(only ?? "")”.") }
                 try ProfileStore.save(profile)
                 print("\(changed == 1 ? "1 pair uses" : "\(changed) pairs use") \(mode.label) in “\(profile.name)”.")
                 return 0

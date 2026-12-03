@@ -130,12 +130,12 @@ struct FolderTreeView: View {
                 Menu {
                     pairMenu(pair)
                 } label: {
-                    Label("Folder Pair Actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+                    Label("Folder Actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Compare, back up, change mode, edit, recover versions, or remove this folder pair")
+                .help("Compare, back up, change mode, edit, recover versions, or remove this folder")
             }
         }
         .help(node.path.isEmpty ? (pair.map { "\($0.source) → \($0.remote): \($0.destination)" } ?? node.name) : node.path)

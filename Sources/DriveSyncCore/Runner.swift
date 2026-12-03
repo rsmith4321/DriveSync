@@ -188,7 +188,7 @@ public enum RunStore {
     }
 
     static func makeJob(_ profile: Profile, mode: SyncMode, trigger: RunTrigger, approvals: [UUID: String]) throws -> Job {
-        guard !profile.pairs.isEmpty else { throw fail("Add a folder pair first.") }
+        guard !profile.pairs.isEmpty else { throw fail("Add a folder first.") }
         if mode == .mirror {
             for pair in profile.pairs where approvals[pair.id] == nil {
                 throw fail("Compare “\(pair.displayName)” and review what Mirror removes before running it.")
@@ -324,7 +324,7 @@ public enum RunStore {
                 job.report.selectedPairID = selectedPairID(for: job)
                 job.report.resumeAt = nil
                 job.report.backupSettingsChanged = true
-                job.report.message = "The queued retry ended because the folder pairs changed. Completed files are still on Google Drive."
+                job.report.message = "The queued retry ended because the backup's folders changed. Completed files are still on Google Drive."
                 for index in job.report.pairs.indices where job.report.pairs[index].state == .pending {
                     job.report.pairs[index].state = .cancelled
                 }
@@ -440,7 +440,7 @@ public enum RunStore {
         try JSON.write(job.report, to: activeURL)
         guard job.profile.pairs.map(\.id) == job.report.pairs.map(\.id) else {
             job.report.state = .failed
-            job.report.message = "The saved folder pairs changed. Start a fresh backup."
+            job.report.message = "The backup's folders changed. Start a fresh backup."
             return
         }
         for (index, pair) in job.profile.pairs.enumerated() where job.report.pairs[index].state != .complete {
@@ -548,7 +548,7 @@ public enum RunStore {
             }
             if let deadline, deadline <= Date() {
                 job.report.state = .timeLimit
-                job.report.message = "The time limit was reached before every folder pair finished."
+                job.report.message = "The time limit was reached before every folder finished."
                 break
             }
             let uploadedBeforeAttempt = job.report.pairs[index].beginTransferAttempt()
@@ -616,7 +616,7 @@ public enum RunStore {
                 job.report.message = nil
             } else {
                 job.report.state = .failed
-                job.report.message = job.report.pairs.compactMap(\.message).first ?? "One or more folder pairs need a look."
+                job.report.message = job.report.pairs.compactMap(\.message).first ?? "One or more folders need a look."
             }
         }
 

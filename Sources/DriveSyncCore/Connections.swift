@@ -204,7 +204,7 @@ public enum Connections {
         defer { _ = lock }
         var list = try all()
         guard !list.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
-            throw fail("A connection named “\(name)” already exists. Choose a new name and select it in the folder pair you want to reconnect.")
+            throw fail("A connection named “\(name)” already exists. Choose a new name and select it for the folder you want to reconnect.")
         }
         let data = try JSONEncoder().encode(settings)
         try Keychain.write(name, data: data)
@@ -216,7 +216,7 @@ public enum Connections {
     public static func remove(_ name: String) throws {
         let profiles = try ProfileStore.all()
         if let used = profiles.first(where: { $0.pairs.contains { $0.remote == name } }) {
-            throw fail("The backup “\(used.name)” uses this connection. Remove its folder pairs first.")
+            throw fail("The backup “\(used.name)” uses this connection. Remove its folders first.")
         }
         let lock = try FileLock.acquire("connections.lock")
         defer { _ = lock }

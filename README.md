@@ -6,7 +6,7 @@ with the app closed. Uploads use [rclone](https://rclone.org), which ships insid
 
 ## Install
 
-Download **ShootCal-Backup-0.4.1-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
+Download **ShootCal-Backup-0.4.2-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
 **ShootCal Backup.app** to Applications, and open it. Both ShootCal Backup and its sync engine run natively
 on Apple silicon without Rosetta.
 [ShootCal Backup website](https://backup.shootcal.com/) · [Download ShootCal Backup](https://github.com/rsmith4321/ShootCal-Backup/releases/latest)
@@ -18,13 +18,13 @@ Open **Backups**, then select a backup. **Compare** opens in the same window. Us
 - **Folder Activity** shows top-level folders on the Mac next to their Drive destinations. **Selected on Mac** automatically measures and remembers the local selection even while Drive is paused. **Refresh Mac Size** updates it offline. **Refresh Sizes** measures both sides on demand, using the backup’s exclusions. The app remembers the date and folder totals. Current transfers and the five most recent confirmed uploads appear above the folder rows. Use Compare for individual file changes.
 - **Folders to Back Up** lets you choose a source once. Select **Whole Folder**, expand any branch, and uncheck the folders to skip. New folders are included automatically unless they fall under an exclusion. Existing pairs using **Only Selected Subfolders** keep their saved selection.
 - **Exclusion Presets** in the folder-pair editor can skip development caches, Lightroom previews and Camera Raw cache, or temporary files. Each checkbox is optional. The Lightroom option includes Smart Previews, which can be rebuilt when the originals are available. Compare, Update, Mirror and Refresh Sizes all use the selection. Excluded files already on Drive stay in place.
-- **Compare** previews changes in a folder tree. Search the displayed paths or filter by status. Update identifies newer Drive copies separately. Unchanged files are counted per folder. Select checksum comparison in the pair settings when you need to detect changes with the same size and modification time.
-- **Update or Mirror**, switched per folder pair (like FreeFileSync's sync variants):
+- **Compare** previews changes in a folder tree. Search the displayed paths or filter by status. Update identifies newer Drive copies separately. Unchanged files are counted per folder. Select checksum comparison in the folder's settings when you need to detect changes with the same size and modification time.
+- **Update or Mirror**, switched per folder (like FreeFileSync's sync variants):
   - **Update** uploads missing files and local changes, preserves newer Drive copies, and leaves destination-only files in place.
   - **Mirror** makes Drive match the Mac: files you delete on the Mac are moved out of the Drive
     folder into `_Replaced` too, so nothing is deleted outright. It runs on its own (nightly, Back Up
     Now, command line) as long as a run removes 1,000 files or fewer; above that, review the proposed removals in Compare. The empty-source guard and a hard cap of 10,000 removals protect the archive. Mirror preserves destination-only empty directories.
-- **Recover Versions** opens from Compare or a folder pair’s menu. Browse overwritten or removed files and restore a copy to a new filename on the Mac. Each run stores its versions in a separate folder under `_Replaced/Versions` beside the destination. Existing daily archives also appear.
+- **Recover Versions** opens from Compare or a folder’s menu. Browse overwritten or removed files and restore a copy to a new filename on the Mac. Each run stores its versions in a separate folder under `_Replaced/Versions` beside the destination. Existing daily archives also appear.
 - **Multiple backups** need separate destination folders. Reuse one connection for folders on the same Drive. ShootCal Backup checks for overlapping paths across profiles and can recognize two connections to the same Drive. Imported connections rooted at different subfolders can give the same physical folder different paths.
 - **Nightly schedule** (a launchd agent), with a time limit or "run until done", keep-awake, and
   pause on battery or when the Mac is hot. It also runs after a night the Mac slept through.
@@ -58,7 +58,7 @@ For a single account, use Google’s **Personal mode**. The [illustrated setup g
 3. In ShootCal Backup, open **Google Drive → Connect Google Drive**. Choose the downloaded JSON or paste
    the ID and secret into the fields. Set a connection name, choose the Drive access below, and
    complete **Sign In with Google** in your browser.
-4. Check that the connection appears under **Google Drive**. In a folder pair, select that connection and
+4. Check that the connection appears under **Google Drive**. When adding a folder, select that connection and
    click **Browse** next to **Folder in Drive**. If this is a limited connection with no folders yet,
    create a new backup folder from ShootCal Backup. Run **Compare** before backing up.
 

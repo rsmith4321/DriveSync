@@ -20,7 +20,7 @@ struct ContentView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .help("Create a backup (⌘N)")
+                    .help("Create a separate backup with its own schedule and options (⌘N). To back up another folder on the same schedule, use Add Folder in an existing backup.")
                     ForEach(model.profiles) { profile in
                         ProfileSidebarRow(profile: profile)
                             .tag(SidebarItem.profile(profile.id))
@@ -205,6 +205,6 @@ struct ProfileSidebarRow: View {
         }
         if profile.schedule.enabled { return "Nightly at \(profile.schedule.timeText)" }
         if profile.pairs.isEmpty { return "No folders yet" }
-        return profile.pairs.count == 1 ? "1 folder pair" : "\(profile.pairs.count) folder pairs"
+        return profile.pairs.count == 1 ? "1 folder" : "\(profile.pairs.count) folders"
     }
 }

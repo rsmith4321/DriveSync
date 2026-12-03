@@ -116,7 +116,7 @@ struct WholeFolderSelectionTests {
             #expect(report.id == retry.report.id)
             #expect(report.state == .cancelled)
             #expect(report.backupSettingsChanged == true)
-            #expect(report.message?.contains("folder pairs changed") == true)
+            #expect(report.message?.contains("backup's folders changed") == true)
             #expect(!fixture.exists("Projects/Private/Should Not Upload.txt", in: fixture.archive))
             #expect(!fixture.exists("Projects/Public/Publish.txt", in: fixture.archive))
 

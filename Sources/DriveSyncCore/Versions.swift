@@ -81,13 +81,13 @@ public enum Versions {
         try PairRules.validate(pair)
         guard components.allSatisfy(safeName) else { throw fail("Choose a file inside this recovery folder.") }
         let root = PairRules.recoveryRoot(for: pair.destination) + "/"
-        guard snapshot.path.hasPrefix(root) else { throw fail("Choose a version from this folder pair.") }
+        guard snapshot.path.hasPrefix(root) else { throw fail("Choose a version from this folder.") }
         let tail = snapshot.path.dropFirst(root.count).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         let leaf = String(pair.destination.split(separator: "/").last ?? "")
         guard tail.allSatisfy(safeName),
               (tail.count == 3 && tail[0] == "Versions" && tail[1] == leaf) ||
               (tail.count == 2 && tail[0] != "Versions" && tail[1] == leaf) else {
-            throw fail("Choose a version from this folder pair.")
+            throw fail("Choose a version from this folder.")
         }
         return ([snapshot.path] + components).joined(separator: "/")
     }

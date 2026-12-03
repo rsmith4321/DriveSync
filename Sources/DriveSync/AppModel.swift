@@ -279,7 +279,7 @@ final class AppModel {
                   case .done(let latest) = compares[pair.id], latest.date == result.date,
                   latest.removalDigest == result.removalDigest, latest.mirrorReady else {
                 reload()
-                alert = "The folder pair or preview changed. Compare again before running Mirror."
+                alert = "The folder or preview changed. Compare again before running Mirror."
                 return
             }
             start(current, mode: .mirror, onlyPair: pair.id, approvals: [pair.id: result.removalDigest])
@@ -299,7 +299,7 @@ final class AppModel {
             guard let profile = try ProfileStore.load(report.profileID),
                   let scope = freshUpdateScope(for: report, in: profile) else {
                 reload()
-                alert = "The saved folder pairs changed. Review the backup settings before starting it again."
+                alert = "The backup's folders changed. Review the backup settings before starting it again."
                 return
             }
             start(scope.profile, onlyPair: scope.onlyPair)
@@ -379,7 +379,7 @@ final class AppModel {
             guard var current = try ProfileStore.load(profileID),
                   let index = current.pairs.firstIndex(of: pair) else {
                 reload()
-                alert = "The folder pair changed. Compare again before adding an exclusion."
+                alert = "The folder changed. Compare again before adding an exclusion."
                 return
             }
             if node.isFolder {

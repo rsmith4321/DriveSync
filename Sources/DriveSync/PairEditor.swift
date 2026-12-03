@@ -14,8 +14,12 @@ struct PairEditor: View {
     @State private var browsing = false
     @State private var dropTargeted = false
 
+    /// The Mac folder when the sheet opened.
+    private let savedSource: String
+
     init(profile: Profile, pair: FolderPair) {
         self.profile = profile
+        savedSource = pair.source
         _pair = State(initialValue: pair)
     }
 
@@ -35,6 +39,14 @@ struct PairEditor: View {
                                 .truncationMode(.middle)
                             Button(pair.source.isEmpty ? "Choose…" : "Change…") { chooseFolder() }
                         }
+                    }
+                    if let sourceConflict {
+                        Label {
+                            Text(sourceConflict).fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill").iconTint(.warning)
+                        }
+                        .font(.callout)
                     }
                     Picker("Google account", selection: $pair.remote) {
                         ForEach(model.connections) { c in Text(c.name).tag(c.name) }
@@ -76,7 +88,7 @@ struct PairEditor: View {
                     Text("Folders to Back Up")
                 } footer: {
                     Text(isNew
-                         ? "The whole folder is backed up. After adding the pair, untick folders to leave out in the Folders list on the backup page."
+                         ? "The whole folder is backed up. After adding it, untick folders to leave out in the Folders list on the backup page."
                          : "Tick and untick folders in the Folders list on the backup page. New folders inside ticked folders are backed up automatically.")
                         .foregroundStyle(.secondary)
                 }
@@ -127,9 +139,9 @@ struct PairEditor: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(isNew ? "Add Pair" : "Save") { save() }
+                Button(isNew ? "Add Folder" : "Save") { save() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(pair.source.isEmpty || pair.destination.isEmpty || pair.remote.isEmpty)
+                    .disabled(pair.source.isEmpty || pair.destination.isEmpty || pair.remote.isEmpty || sourceConflict != nil)
             }
             .padding(16)
         }
@@ -150,7 +162,7 @@ struct PairEditor: View {
     /// The pair at a glance: Mac folder, mode, Drive folder. Also a drop target for a folder.
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(isNew ? "Add Folder Pair" : "Edit Folder Pair").font(.headline)
+            Text(isNew ? "Add a Folder to “\(profile.name)”" : "Edit Folder").font(.headline)
             HStack(spacing: 14) {
                 endpoint(IconTile(symbol: pair.source.isEmpty ? "folder.badge.plus" : "folder.fill", tone: .mac, size: 40),
                          title: pair.source.isEmpty ? "Choose or drop a folder" : URL(fileURLWithPath: pair.source).lastPathComponent,
@@ -171,7 +183,7 @@ struct PairEditor: View {
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity)
         .background(dropTargeted ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor))
-        .navigationTitle(isNew ? "Add Folder Pair" : "Edit Folder Pair")
+        .navigationTitle(isNew ? "Add Folder" : "Edit Folder")
     }
 
     private func endpoint(_ tile: IconTile, title: String, detail: String) -> some View {
@@ -231,8 +243,41 @@ struct PairEditor: View {
 
     private func setSource(_ url: URL) {
         guard pair.source != url.path else { return }
+        let suggested = suggestedDestination(for: pair.source)
         pair.source = url.path
-        if pair.destination.isEmpty { pair.destination = url.lastPathComponent }
+        // Fill in a new folder's Drive folder unless the person typed their own. An existing
+        // folder keeps its Drive folder: changing it would start a second copy on Drive.
+        if pair.destination.isEmpty || (isNew && pair.destination == suggested) {
+            pair.destination = suggestedDestination(for: url.path)
+        }
+    }
+
+    /// Beside this backup's other Drive folders: “Backups/Photos” suggests “Backups/<name>”.
+    private func suggestedDestination(for source: String) -> String {
+        guard !source.isEmpty else { return "" }
+        let name = URL(fileURLWithPath: source).lastPathComponent
+        let others = profile.pairs.filter { $0.id != pair.id && $0.remote == pair.remote }
+        let parents = Set(others.map { ($0.destination as NSString).deletingLastPathComponent })
+        guard parents.count == 1, let parent = parents.first, !parent.isEmpty else { return name }
+        return parent + "/" + name
+    }
+
+    /// The same Mac folder twice in one backup would upload it twice.
+    private var sourceConflict: String? {
+        // Only a folder being chosen now, so an older backup can still be edited.
+        guard !pair.source.isEmpty, isNew || pair.source != savedSource else { return nil }
+        let mine = pair.source.lowercased()
+        for other in profile.pairs where other.id != pair.id {
+            let theirs = other.source.lowercased()
+            if mine == theirs { return "“\(other.displayName)” in this backup already backs up this folder." }
+            if mine.hasPrefix(theirs + "/") {
+                return "This folder is inside “\(other.displayName)”, which this backup already includes. Tick or untick its folders in the Folders list instead."
+            }
+            if theirs.hasPrefix(mine + "/") {
+                return "This folder contains “\(other.displayName)”, already in this backup. Remove that one from the backup first, or choose another folder."
+            }
+        }
+        return nil
     }
 
     private func save() {

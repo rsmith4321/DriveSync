@@ -246,7 +246,7 @@ public enum ProfileStore {
         if let hours = s.windowHours, hours <= 0 { throw fail("Enter a time limit above zero, or choose Run until done.") }
         guard (1...32).contains(profile.transfers) else { throw fail("Use 1 to 32 parallel uploads.") }
         guard [8, 16, 32, 64, 128, 256].contains(profile.chunkSizeMB) else { throw fail("Choose a supported upload chunk size.") }
-        if profile.pairs.isEmpty && s.enabled { throw fail("Add a folder pair before turning on the schedule.") }
+        if profile.pairs.isEmpty && s.enabled { throw fail("Add a folder before turning on the schedule.") }
 
         let previous = try load(profile.id)
         for index in profile.pairs.indices {
@@ -366,11 +366,11 @@ enum SourceCheck {
     /// Makes sure the folder is still the one that was chosen, so an unmounted drive
     /// (or an empty folder with the same name) is never treated as "everything was deleted".
     static func verify(_ pair: FolderPair) throws {
-        guard let expected = pair.sourceIdentity else { throw fail("Save the folder pair before running it.") }
+        guard let expected = pair.sourceIdentity else { throw fail("Save the folder before running it.") }
         let current = try identify(pair.source)
         let sameVolume = expected.volumeUUID != nil ? current.volumeUUID == expected.volumeUUID : current.device == expected.device
         guard sameVolume, current.inode == expected.inode else {
-            throw fail("The local folder “\(pair.source)” has changed or its drive isn't connected. Reconnect the drive, or choose the folder again in the pair settings.")
+            throw fail("The local folder “\(pair.source)” has changed or its drive isn't connected. Reconnect the drive, or choose the folder again in the folder's settings.")
         }
     }
 }

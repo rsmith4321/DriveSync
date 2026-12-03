@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+- Add Folder is now on every backup's toolbar and below its Folders list, so more folders can go in the same backup and run on its schedule. Make a new backup only when you want a different schedule or options.
+- A new folder starts on the same Google account as the backup's other folders, and its Drive folder is suggested beside theirs. Adding a folder that the backup already includes, or one inside or around it, is caught before saving.
+- "Folder pair" is now just "folder" throughout the app.
+- The Schedule button is now Options. It has an Uploads at a time slider (1 to 32, default 8). On a fast connection, more files at once speeds up a backup of many small files.
+- With more than six files uploading, the upload list shows five and "and N more uploading", so it keeps its size.
+
 ## 0.4.1
 
 - Fixed a memory leak in the background backup process. It kept every rclone log line it read until the backup ended, which reached about 1 GB on an archive of 800,000 files. Each line is now freed as soon as it's handled, and the per-file debug lines the app never uses are skipped before parsing.

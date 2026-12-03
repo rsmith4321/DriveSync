@@ -151,13 +151,13 @@ struct CompareView: View {
             try? await Task.sleep(for: .milliseconds(150))
             if !Task.isCancelled { refreshRows() }
         }
-        .alert("Exclude from this folder pair?",
+        .alert("Leave out of this backup?",
                isPresented: Binding(get: { exclusion != nil }, set: { if !$0 { exclusion = nil } }),
                presenting: exclusion) { node in
             Button("Exclude") { onExclude(node) }
             Button("Cancel", role: .cancel) {}
         } message: { node in
-            Text("“\(node.path)” will be skipped by Compare, Update and Mirror for this pair. Existing copies on your Mac and in Drive stay where they are.")
+            Text("“\(node.path)” will be skipped by Compare, Update and Mirror for “\(pair.displayName)”. Existing copies on your Mac and in Drive stay where they are.")
         }
     }
 

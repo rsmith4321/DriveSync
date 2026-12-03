@@ -20,15 +20,15 @@ struct ScheduleEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FolderDialogHeading(title: "Backup Schedule", detail: profile.name,
-                                symbol: "clock.fill", tone: .mac)
+            FolderDialogHeading(title: "Backup Options", detail: profile.name,
+                                symbol: "slider.horizontal.3", tone: .mac)
             Divider()
             Form {
                 Section {
                     Toggle("Back up every night", isOn: $schedule.enabled)
                         .disabled(profile.pairs.isEmpty && !schedule.enabled)
                     if profile.pairs.isEmpty {
-                        Text("Add a folder pair to this backup before turning on nightly backups.")
+                        Text("Add a folder to this backup before turning on nightly backups.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     DatePicker("Start at", selection: $time, displayedComponents: .hourAndMinute)
@@ -45,7 +45,7 @@ struct ScheduleEditor: View {
                         }
                     }
                 } footer: {
-                    Text("Runs with the app closed, through ShootCal Backup's background item in System Settings → General → Login Items. If the Mac is asleep at that time, the backup starts when it wakes. Each folder pair runs in its own mode (Update or Mirror).")
+                    Text("Runs with the app closed, through ShootCal Backup's background item in System Settings → General → Login Items. If the Mac is asleep at that time, the backup starts when it wakes. Each folder runs in its own mode (Update or Mirror).")
                         .foregroundStyle(.secondary)
                 }
 
@@ -63,6 +63,30 @@ struct ScheduleEditor: View {
                     }
                     Text("Files already uploading can finish first. If Google Drive limits a backup, Activity shows the reason and the next retry time.")
                         .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    LabeledContent("Uploads at a time") {
+                        HStack(spacing: 10) {
+                            Slider(value: Binding(get: { Double(transfers) }, set: { transfers = Int($0.rounded()) }),
+                                   in: 1...32, step: 1) {
+                                Text("Uploads at a time")
+                            } minimumValueLabel: {
+                                Text("1")
+                            } maximumValueLabel: {
+                                Text("32")
+                            }
+                            .labelsHidden()
+                            Text("\(transfers)")
+                                .monospacedDigit()
+                                .frame(minWidth: 22, alignment: .trailing)
+                        }
+                    }
+                } header: {
+                    Text("Speed")
+                } footer: {
+                    Text("More files at once speeds up backups of many small files on a fast connection. Google Drive accepts only a few new files a second, so going past about 16 rarely helps. Each upload can hold one chunk in memory (up to \(chunk) MB). A change applies the next time this backup starts.")
                         .foregroundStyle(.secondary)
                 }
 
@@ -96,7 +120,6 @@ struct ScheduleEditor: View {
 
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
-                        Stepper("Parallel uploads: \(transfers)", value: $transfers, in: 1...32)
                         Picker("Upload chunk size", selection: $chunk) {
                             ForEach([8, 16, 32, 64, 128, 256], id: \.self) { Text("\($0) MB").tag($0) }
                         }

@@ -5,6 +5,8 @@ struct FolderActivityDashboard: View {
     @Environment(AppModel.self) private var model
     let profile: Profile
     var pairMenu: (FolderPair) -> AnyView = { _ in AnyView(EmptyView()) }
+    /// Adds another folder to this backup. Nil hides the button (no Google account yet).
+    var addFolder: (() -> Void)?
 
     private var inventory: FolderSizeInventory? { model.folderSizeInventory(for: profile.id) }
 
@@ -41,6 +43,13 @@ struct FolderActivityDashboard: View {
                         .font(.caption).foregroundStyle(.secondary)
                     }
                     FolderTreeView(profile: profile, pairMenu: pairMenu)
+                    if let addFolder {
+                        Button(action: addFolder) {
+                            Label("Add Folder…", systemImage: "plus")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Back up another folder in this backup, on the same schedule")
+                    }
                 }
                 .padding(.top, 8)
             } label: {
@@ -85,24 +94,37 @@ struct FolderActivityDashboard: View {
     }
 
     static let uploadRows = 10
+    /// With many uploads at once, list this many and count the rest.
+    static let shownUploads = 5
 
-    /// Always ten rows: every file being sent right now, then the files that just finished, ticked.
-    /// A fixed height keeps the page from jumping as files start and finish.
+    /// Always ten rows: files being sent right now (up to five, then “and N more”), then the
+    /// files that just finished, ticked. A fixed height keeps the page from jumping as files
+    /// start and finish.
     private func uploads(_ active: [(pair: PairReport, file: CurrentFile)], finished: [RecentUpload]) -> some View {
-        let done = Array(finished.prefix(max(0, Self.uploadRows - active.count)))
+        let overflow = active.count > Self.shownUploads + 1
+        let shown = overflow ? Array(active.prefix(Self.shownUploads)) : active
+        let hidden = active.count - shown.count
+        let moreRow = hidden > 0 ? 1 : 0
+        let used = shown.count + moreRow
+        let done = Array(finished.prefix(max(0, Self.uploadRows - used)))
         return VStack(alignment: .leading, spacing: 6) {
             Text(active.count == 1 ? "Sending 1 file" : "Sending \(active.count) files at once")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
-            ForEach(0..<max(Self.uploadRows, active.count), id: \.self) { slot in
-                if slot < active.count {
+            ForEach(0..<max(Self.uploadRows, used), id: \.self) { slot in
+                if slot < shown.count {
                     HStack(spacing: 8) {
                         uploadIcon("arrow.up.circle.fill", tone: .mac, label: "Uploading")
-                        uploadRow(active[slot])
+                        uploadRow(shown[slot])
                     }
-                } else if slot - active.count < done.count {
-                    finishedRow(done[slot - active.count])
+                } else if slot < used {
+                    HStack(spacing: 8) {
+                        uploadIcon("ellipsis.circle", tone: .mac, label: "")
+                        Text("and \(hidden) more uploading").foregroundStyle(.secondary)
+                    }
+                } else if slot - used < done.count {
+                    finishedRow(done[slot - used])
                 } else {
                     HStack(spacing: 8) {
                         uploadIcon("arrow.up.circle", tone: .mac, label: "")

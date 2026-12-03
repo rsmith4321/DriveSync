@@ -69,7 +69,8 @@ struct ProfileView: View {
                             LastTransferSummaryCard(report: previous)
                                 .padding([.horizontal, .top], 16)
                         }
-                        FolderActivityDashboard(profile: profile, pairMenu: { AnyView(pairMenu($0)) })
+                        FolderActivityDashboard(profile: profile, pairMenu: { AnyView(pairMenu($0)) },
+                                                addFolder: model.connections.isEmpty ? nil : { editingPair = newPair() })
                             .padding(.horizontal, 16)
                     }
                     .padding(.bottom, 16)
@@ -120,7 +121,7 @@ struct ProfileView: View {
         let modes = Set(profile.pairs.map(\.mode))
         if modes == [.update] { return "Upload new files and changes from the Mac. Keep Drive-only files and newer Drive copies." }
         if modes == [.mirror] { return "Apply Mac changes to Drive and move Drive-only files into \(PairRules.reserved)." }
-        return "Run each folder pair now in its own mode (Update or Mirror)."
+        return "Run each folder now in its own mode (Update or Mirror)."
     }
 
     private var scheduleSummary: String {
@@ -131,15 +132,17 @@ struct ProfileView: View {
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label("Add a Folder Pair", systemImage: "folder.badge.plus")
+            Label("Add a Folder", systemImage: "folder.badge.plus")
         } description: {
-            Text("Choose a folder on your Mac and a backup folder in Google Drive. Start with Update to upload changes and keep existing Drive files.")
+            Text(model.profiles.count > 1
+                 ? "Choose a folder on your Mac and a backup folder in Google Drive. Each backup has its own schedule and settings. To back up another folder on an existing backup's schedule, add it to that backup instead."
+                 : "Choose a folder on your Mac and a backup folder in Google Drive. Start with Update to upload changes and keep existing Drive files.")
         } actions: {
             if model.connections.isEmpty {
                 Button("Connect Google Drive…") { model.selection = .connections }
                     .buttonStyle(.borderedProminent)
             } else {
-                Button("Add Folder Pair…") { editingPair = newPair() }
+                Button("Add Folder…") { editingPair = newPair() }
                     .buttonStyle(.borderedProminent)
             }
         }
@@ -150,12 +153,21 @@ struct ProfileView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
-                showSchedule = true
+                editingPair = newPair()
             } label: {
-                Label("Schedule", systemImage: profile.schedule.enabled ? "moon.fill" : "moon")
+                Label("Add Folder", systemImage: "folder.badge.plus")
                     .labelStyle(.titleAndIcon)
             }
-            .help(profile.schedule.enabled ? scheduleSummary : "Set up a nightly backup")
+            .help(model.connections.isEmpty ? "Connect Google Drive first" : "Back up another folder in this backup, on the same schedule")
+            .disabled(model.connections.isEmpty)
+
+            Button {
+                showSchedule = true
+            } label: {
+                Label("Options", systemImage: "slider.horizontal.3")
+                    .labelStyle(.titleAndIcon)
+            }
+            .help("Schedule, uploads at a time, and other options for this backup. \(scheduleSummary).")
 
             Button {
                 model.openComparison(profile, pairID: selectedPair, compareAll: true)
@@ -163,7 +175,7 @@ struct ProfileView: View {
                 Label("Compare", systemImage: "arrow.left.arrow.right.square")
                     .labelStyle(.titleAndIcon)
             }
-            .help("Open the preview for this backup and compare any folder pair without results")
+            .help("Open the preview for this backup and compare any folder without results")
             .disabled(profile.pairs.isEmpty || (model.isRunning && !profile.pairs.contains { model.compares[$0.id] != nil }))
 
             Button {
@@ -176,7 +188,7 @@ struct ProfileView: View {
             .disabled(profile.pairs.isEmpty || model.isRunning)
 
             Menu {
-                Button("Add Folder Pair…") { editingPair = newPair() }
+                Button("Add Folder…") { editingPair = newPair() }
                     .disabled(model.connections.isEmpty)
                 Divider()
                 Button("Delete Backup…", role: .destructive) { model.confirmDelete = profile }
@@ -187,8 +199,10 @@ struct ProfileView: View {
         }
     }
 
+    /// A new folder starts on the same Google account as the backup's other folders.
     private func newPair() -> FolderPair {
-        FolderPair(remote: model.connections.first?.name ?? "")
+        let remote = profile.pairs.last.map(\.remote).flatMap { name in model.connections.first { $0.name == name }?.name }
+        return FolderPair(remote: remote ?? model.connections.first?.name ?? "")
     }
 
     // MARK: Pairs
@@ -200,7 +214,7 @@ struct ProfileView: View {
             model.openComparison(profile, pairID: pair.id)
         }
         .disabled(model.isRunning && model.compares[pair.id] == nil)
-        Button("Back Up This Pair Now") { model.start(profile, onlyPair: pair.id) }
+        Button("Back Up This Folder Now") { model.start(profile, onlyPair: pair.id) }
             .disabled(model.isRunning)
         Picker("Mode", selection: Binding(get: { pair.mode }, set: { requestMode($0, for: pair) })) {
             ForEach(SyncMode.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -211,7 +225,7 @@ struct ProfileView: View {
         Button("Edit…") { editingPair = pair }
         Button("Show in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: pair.source) }
         Divider()
-        Button("Remove Pair", role: .destructive) {
+        Button("Remove from Backup", role: .destructive) {
             var copy = profile
             copy.pairs.removeAll { $0.id == pair.id }
             model.savePairChanges(copy)
@@ -233,7 +247,7 @@ struct ProfileView: View {
                 }
                 HStack(alignment: .center) {
                     if profile.pairs.count > 1 {
-                        Picker("Folder Pair", selection: Binding(
+                        Picker("Folder", selection: Binding(
                             get: { pair.id },
                             set: { next in
                                 selectedPair = next

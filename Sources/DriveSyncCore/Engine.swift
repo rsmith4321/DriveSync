@@ -325,7 +325,7 @@ public enum Engine {
         if duplicates {
             blocked = "Drive has two files with the same name in one folder. Mirror is off until that's fixed in Drive."
         } else if removals.count != removalRecords {
-            blocked = "Some file names couldn't be matched exactly, so Mirror is off for this pair."
+            blocked = "Some file names couldn't be matched exactly, so Mirror is off for this folder."
         } else if removals.count > maxMirrorRemovals {
             blocked = "More than \(maxMirrorRemovals.formatted()) files would be removed. Mirror is off to protect the archive; check that the right folder is selected."
         } else if !removals.isEmpty && root.tallies.same.files + root.tallies.newerOnDrive.files + root.tallies.upload.files == 0 {
@@ -374,15 +374,15 @@ public enum Engine {
             }
             earlier.googleDriveLimit = fresh.googleDriveLimit
             if let approvedDigest {
-                guard fresh.mirrorReady else { throw fail(fresh.mirrorBlockedReason ?? "Mirror is off for this pair.") }
+                guard fresh.mirrorReady else { throw fail(fresh.mirrorBlockedReason ?? "Mirror is off for this folder.") }
                 guard fresh.removalDigest == approvedDigest else {
                     throw fail("The list of files Mirror would remove has changed since you reviewed it. Compare again and review it.")
                 }
                 removals = fresh.removals
             } else if !fresh.mirrorReady {
-                heldBack = fresh.mirrorBlockedReason ?? "Mirror is off for this pair."
+                heldBack = fresh.mirrorBlockedReason ?? "Mirror is off for this folder."
             } else if fresh.removals.count > unattendedRemovalLimit {
-                heldBack = "\(fresh.removals.count.formatted()) files would be removed, more than the \(unattendedRemovalLimit.formatted()) a Mirror run removes on its own. Compare this pair and review the list to remove them."
+                heldBack = "\(fresh.removals.count.formatted()) files would be removed, more than the \(unattendedRemovalLimit.formatted()) a Mirror run removes on its own. Compare this folder and review the list to remove them."
             } else {
                 removals = fresh.removals
             }
@@ -394,7 +394,7 @@ public enum Engine {
         if let deadline {
             let milliseconds = Int(deadline.timeIntervalSinceNow * 1_000)
             if milliseconds < 1 {
-                return PairOutcome(state: .timeLimit, message: "The time limit was reached before this pair started.", progress: earlier)
+                return PairOutcome(state: .timeLimit, message: "The time limit was reached before this folder started.", progress: earlier)
             }
             args += ["--max-duration", "\(milliseconds)ms", "--cutoff-mode", "soft"]
         }

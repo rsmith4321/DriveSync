@@ -34,7 +34,7 @@ struct GoogleDriveSetupGuide: View {
                     step(setup == .personal ? 3 : 6, "Sign in from ShootCal Backup",
                          "Open Connections → Connect Google Drive. Choose the downloaded client JSON or enter the Client ID and Client secret. Keep the file and secret private. Select the Drive access you need, then click Sign In with Google and complete consent in your browser.")
                     step(setup == .personal ? 4 : 7, "Check your connection",
-                         "Confirm the connection appears under Connections. In a folder pair, select that connection and click Browse next to Folder in Drive. Limited access can start with an empty list. Create a new backup folder there, then run Compare to check the pair before backing up.")
+                         "Confirm the connection appears under Connections. When adding a folder, select that connection and click Browse next to Folder in Drive. Limited access can start with an empty list. Create a new backup folder there, then run Compare to check it before backing up.")
                     troubleshooting
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,7 +107,7 @@ struct GoogleDriveSetupGuide: View {
                 Text("Sign-in expires after seven days").fontWeight(.semibold)
                 Text("External Testing grants for Drive expire after seven days. For scheduled backups, use a Personal project or choose Publish app for an eligible External project under Audience, then sign in again. Google may request branding details, such as a homepage and privacy policy, or scope verification.")
                 Text("Folders are missing").fontWeight(.semibold)
-                Text("Check which account signed in and whether you selected limited access. To work with an existing Drive folder, connect with full access. Then check the connection selected for the folder pair.")
+                Text("Check which account signed in and whether you selected limited access. To work with an existing Drive folder, connect with full access. Then check the connection selected for the folder.")
                 link("Google Auth Platform Help", "https://support.google.com/cloud/answer/15544987")
                 link("Google Drive Access Scopes", "https://developers.google.com/workspace/drive/api/guides/api-specific-auth")
                 link("rclone Google Drive Setup", "https://rclone.org/drive/#making-your-own-client-id")
