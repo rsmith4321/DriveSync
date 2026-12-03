@@ -134,6 +134,7 @@ struct PairEditor: View {
             .padding(16)
         }
         .frame(width: 640, height: 680)
+        .sheetAlert(model)
         .confirmPairSettingsSave($pendingPairSave)
         .onAppear {
             filtersText = pair.filters.joined(separator: "\n")

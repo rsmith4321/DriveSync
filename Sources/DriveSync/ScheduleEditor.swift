@@ -26,6 +26,11 @@ struct ScheduleEditor: View {
             Form {
                 Section {
                     Toggle("Back up every night", isOn: $schedule.enabled)
+                        .disabled(profile.pairs.isEmpty && !schedule.enabled)
+                    if profile.pairs.isEmpty {
+                        Text("Add a folder pair to this backup before turning on nightly backups.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     DatePicker("Start at", selection: $time, displayedComponents: .hourAndMinute)
                         .disabled(!schedule.enabled)
                     if schedule.enabled, Scheduler.agentState == .needsApproval {
@@ -108,6 +113,7 @@ struct ScheduleEditor: View {
             .padding(16)
         }
         .frame(width: 600, height: 640)
+        .sheetAlert(model)
         .onAppear {
             schedule = profile.schedule
             time = Calendar.current.date(bySettingHour: schedule.hour, minute: schedule.minute, second: 0, of: Date()) ?? Date()

@@ -1,19 +1,19 @@
-# DriveSync
+# ShootCal Backup
 
-A Mac app that backs up folders to Google Drive, in the style of FreeFileSync: pick a folder on
+A free Mac app that backs up folders to Google Drive, from the makers of [ShootCal](https://shootcal.com/). No account, no in-app purchases. In the style of FreeFileSync: pick a folder on
 your Mac and a folder in Drive, compare them, then upload what's new and changed. Nightly runs work
 with the app closed. Uploads use [rclone](https://rclone.org), which ships inside the app.
 
 ## Install
 
-Download **DriveSync-0.3.4-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
-**DriveSync.app** to Applications, and open it. Both DriveSync and its sync engine run natively
+Download **ShootCal-Backup-0.4.0-Apple-Silicon.zip** for an M-series Mac. Open the ZIP, move
+**ShootCal Backup.app** to Applications, and open it. Both ShootCal Backup and its sync engine run natively
 on Apple silicon without Rosetta.
-[DriveSync website](https://drivesyncapp.com/) · [Download DriveSync](https://github.com/rsmith4321/DriveSync/releases/latest)
+[ShootCal Backup website](https://backup.shootcal.com/) · [Download ShootCal Backup](https://github.com/rsmith4321/ShootCal-Backup/releases/latest)
 
 ## Back up
 
-Open **Backups**, then select a backup. **Compare** opens in the same window. Use **Back to** the backup to return to its settings and **Back to Backups** to see every backup. DriveSync compares every selected folder before uploading. The dashboard shows **Found so far** during comparison and **Left to upload** when the full selection has been checked. The remaining size decreases as files finish uploading. It stays visible while the run waits for Google Drive, and Reports keeps the figures afterward.
+Open **Backups**, then select a backup. **Compare** opens in the same window. Use **Back to** the backup to return to its settings and **Back to Backups** to see every backup. ShootCal Backup compares every selected folder before uploading. The dashboard shows **Found so far** during comparison and **Left to upload** when the full selection has been checked. The remaining size decreases as files finish uploading. It stays visible while the run waits for Google Drive, and Reports keeps the figures afterward.
 
 - **Folder Activity** shows top-level folders on the Mac next to their Drive destinations. **Selected on Mac** automatically measures and remembers the local selection even while Drive is paused. **Refresh Mac Size** updates it offline. **Refresh Sizes** measures both sides on demand, using the backup’s exclusions. The app remembers the date and folder totals. Current transfers and the five most recent confirmed uploads appear above the folder rows. Use Compare for individual file changes.
 - **Folders to Back Up** lets you choose a source once. Select **Whole Folder**, expand any branch, and uncheck the folders to skip. New folders are included automatically unless they fall under an exclusion. Existing pairs using **Only Selected Subfolders** keep their saved selection.
@@ -25,22 +25,29 @@ Open **Backups**, then select a backup. **Compare** opens in the same window. Us
     folder into `_Replaced` too, so nothing is deleted outright. It runs on its own (nightly, Back Up
     Now, command line) as long as a run removes 1,000 files or fewer; above that, review the proposed removals in Compare. The empty-source guard and a hard cap of 10,000 removals protect the archive. Mirror preserves destination-only empty directories.
 - **Recover Versions** opens from Compare or a folder pair’s menu. Browse overwritten or removed files and restore a copy to a new filename on the Mac. Each run stores its versions in a separate folder under `_Replaced/Versions` beside the destination. Existing daily archives also appear.
-- **Multiple backups** need separate destination folders. Reuse one connection for folders on the same Drive. DriveSync checks for overlapping paths across profiles and can recognize two connections to the same Drive. Imported connections rooted at different subfolders can give the same physical folder different paths.
+- **Multiple backups** need separate destination folders. Reuse one connection for folders on the same Drive. ShootCal Backup checks for overlapping paths across profiles and can recognize two connections to the same Drive. Imported connections rooted at different subfolders can give the same physical folder different paths.
 - **Nightly schedule** (a launchd agent), with a time limit or "run until done", keep-awake, and
   pause on battery or when the Mac is hot. It also runs after a night the Mac slept through.
-- **Google Drive limits** appear in Activity, the menu bar and reports. DriveSync distinguishes short-term request throttling from an upload-limit response. Google documents a 750 GB daily upload and copy limit per Workspace user across My Drive and shared drives. Your next retry is when DriveSync will try again. Google’s error does not supply your account-wide byte count or a reset time. [Google Drive quotas](https://developers.google.com/workspace/drive/api/guides/quotas) Reviewed Mirror jobs ask for a fresh review when the limit clears.
+- **Google Drive limits** appear in Activity, the menu bar and reports. ShootCal Backup distinguishes short-term request throttling from an upload-limit response. Google documents a 750 GB daily upload and copy limit per Workspace user across My Drive and shared drives. Your next retry is when ShootCal Backup will try again. Google’s error does not supply your account-wide byte count or a reset time. [Google Drive quotas](https://developers.google.com/workspace/drive/api/guides/quotas) Reviewed Mirror jobs ask for a fresh review when the limit clears.
 - **Reports** for every run (kept 90 days): what uploaded, errors in plain words, and what is left.
-- **Menu bar** progress, pause, resume and stop. Opening DriveSync again brings the existing window forward. Closing the window or quitting doesn't stop an upload.
+- **Menu bar** progress, pause, resume and stop. Opening ShootCal Backup again brings the existing window forward. Closing the window or quitting doesn't stop an upload.
 - **Command line** for scripts, e.g. to run after another backup job:
-  `drivesync run --profile "Photo Archive"` (install it from Settings), and
-  `drivesync mode --profile "Photo Archive" mirror` to switch modes. When adding a pair, repeat `--exclude-folder "relative/path"` for each folder to skip.
+  `shootcal-backup run --profile "Photo Archive"` (install it from Settings), and
+  `shootcal-backup mode --profile "Photo Archive" mirror` to switch modes. When adding a pair, repeat `--exclude-folder "relative/path"` for each folder to skip.
 
-When you change an active or waiting backup’s folder selection, DriveSync explains which run the change affects. Saving the change keeps completed copies in Drive. A fresh Update compares the new selection and skips files that still match.
+When you change an active or waiting backup’s folder selection, ShootCal Backup explains which run the change affects. Saving the change keeps completed copies in Drive. A fresh Update compares the new selection and skips files that still match.
 
 ## Connect Google Drive
 
-Open **Connections → Google Drive Setup** in DriveSync for instructions and direct links.
-For a single account, use Google’s **Personal mode**. The [illustrated setup guide](https://drivesyncapp.com/setup/) explains how this differs from FreeFileSync and walks through your first backup.
+Open **Google Drive → Connect Google Drive** and pick one of two ways:
+
+- **Your own Google API client (recommended).** Create a Desktop app OAuth client in your own Google Cloud project (steps below). Its request quota is yours alone, and with full Drive access it can back up into folders that already exist in Drive.
+- **Quick setup with ShootCal.** One click: sign in with Google using ShootCal's client. It can see only the files ShootCal Backup uploads (`drive.file`), so start a new backup folder. Its request quota is shared with other Quick setup users.
+
+Google's per-account limits (about 750 GB uploaded a day, and how many new files a second) are the same either way.
+
+Open **Google Drive → Google Drive Setup** in ShootCal Backup for instructions and direct links.
+For a single account, use Google’s **Personal mode**. The [illustrated setup guide](https://backup.shootcal.com/setup/) explains how this differs from FreeFileSync and walks through your first backup.
 
 1. Sign in to Google Cloud with the account whose Drive you want to use. Select or create a Personal
    project, choose **Desktop app**, and continue. Download the OAuth client JSON or copy its
@@ -48,14 +55,14 @@ For a single account, use Google’s **Personal mode**. The [illustrated setup g
    [Personal mode setup](https://console.cloud.google.com/auth/overview/personal)
 2. With that same project selected, enable the **Google Drive API**. A **Manage** button means it is
    already enabled. [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)
-3. In DriveSync, open **Connections → Connect Google Drive**. Choose the downloaded JSON or paste
+3. In ShootCal Backup, open **Google Drive → Connect Google Drive**. Choose the downloaded JSON or paste
    the ID and secret into the fields. Set a connection name, choose the Drive access below, and
    complete **Sign In with Google** in your browser.
-4. Check that the connection appears in **Connections**. In a folder pair, select that connection and
+4. Check that the connection appears under **Google Drive**. In a folder pair, select that connection and
    click **Browse** next to **Folder in Drive**. If this is a limited connection with no folders yet,
-   create a new backup folder from DriveSync. Run **Compare** before backing up.
+   create a new backup folder from ShootCal Backup. Run **Compare** before backing up.
 
-Choose **Limited Access** (`drive.file`) for a new folder created in DriveSync. The connection can
+Choose **Limited Access** (`drive.file`) for a new folder created in ShootCal Backup. The connection can
 access files and folders created with its OAuth client, and existing Drive folders can be absent
 from Browse. Choose **Full Drive Access** (`drive`) when reusing an existing folder or comparing
 against files already there. Google classifies full Drive access as restricted.
@@ -81,22 +88,22 @@ mode only accepts the account that created the application.
 
 ### Import an existing rclone connection
 
-Choose **Connections → Import from rclone** and select a Google Drive remote with a saved sign-in.
-DriveSync looks at `~/.config/rclone/rclone.conf` by default. Run `rclone config file` in Terminal to
+Choose **Google Drive → Import from rclone** and select a Google Drive remote with a saved sign-in.
+ShootCal Backup looks at `~/.config/rclone/rclone.conf` by default. Run `rclone config file` in Terminal to
 locate a different file. A remote must have write access for backups. For encrypted configs, connect
 using the Google setup above. [rclone’s Google Drive guide](https://rclone.org/drive/)
 
-DriveSync keeps the imported sign-in and OAuth secret in the macOS login Keychain. The downloaded OAuth
+ShootCal Backup keeps the imported sign-in and OAuth secret in the macOS login Keychain. The downloaded OAuth
 client JSON and any existing rclone config remain on disk where you saved them.
 
 ## Build
 
-DriveSync targets macOS 14 and later on Apple silicon. Building requires an Apple silicon Mac and Xcode 16 or later.
+ShootCal Backup targets macOS 14 and later on Apple silicon. Building requires an Apple silicon Mac and Xcode 16 or later.
 
 ```bash
 scripts/prepare-engine.sh   # prepares the pinned rclone v1.76.0 engine in Vendor/
 swift build && swift test   # engine tests run real rclone against local folders
-scripts/build-app.sh        # build/DriveSync.app, Apple silicon, signed
+scripts/build-app.sh        # build/ShootCal Backup.app, Apple silicon, signed
 ```
 
 `build-app.sh` signs with your first "Developer ID Application" identity (or ad hoc), and notarizes
@@ -107,9 +114,9 @@ contain only arm64 code and target the advertised minimum macOS version before s
 
 - `Sources/DriveSyncCore`: engine (rclone runs, Compare tree, Update/Mirror), profiles, Keychain
   connections, background runner, launchd scheduler, CLI.
-- `Sources/DriveSync`: the SwiftUI app. The same executable is the app, the `drivesync` CLI and the
+- `Sources/DriveSync`: the SwiftUI app (the module keeps its original name). The same executable is the app, the `shootcal-backup` CLI and the
   background worker (hidden `__worker`, `__nightly` and `__retry` commands).
-- Settings and reports: `~/Library/Application Support/DriveSync`.
+- Settings and reports: `~/Library/Application Support/ShootCal Backup`.
 
 ## License
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (ShootCal Backup)
+## 0.4.0
 
 - DriveSync is now ShootCal Backup, from the makers of ShootCal.
 - With no Google account connected yet, the main window leads with Connect Google Drive, and a backup's page shows a Connect Google Drive bar until one is connected.
@@ -10,6 +10,9 @@
 - While a backup runs, its greyed Back Up Now button says Comparing Folders… or Backing Up…, and its tooltip explains that uploads start on their own after the folders are compared.
 - The window uses the current macOS look (the app is now marked as built with the current SDK, not macOS 14's).
 - When Google sign-in finishes, the browser shows a ShootCal Backup page instead of rclone's plain one.
+- A new app icon.
+- Nightly backups wait their turn quietly while another backup is running, then start when it finishes.
+- If saving a schedule or folder pair fails, the message now shows on the sheet instead of hiding behind it, and nightly backups can't be turned on before the backup has a folder pair.
 
 ## 0.3.8
 

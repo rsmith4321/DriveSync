@@ -36,7 +36,9 @@ public enum Scheduler {
         var ok = true
         for profile in try ProfileStore.all() where profile.schedule.enabled {
             do {
-                if !(try RunStore.nightly(profile.id)) { ok = false }
+                // False means another backup holds the run (this one starts when it's free) or the run
+                // ended incomplete, which its report shows. Neither is the agent failing.
+                _ = try RunStore.nightly(profile.id)
             } catch {
                 WorkerLife.log("Nightly backup \(profile.name) didn't start: \(error.localizedDescription)")
                 ok = false

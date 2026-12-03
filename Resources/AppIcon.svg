@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="100" y1="100" x2="924" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3a86dc"/>
+      <stop offset="1" stop-color="#2c63b3"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="924" cy="924" r="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4a04a" stop-opacity="0.95"/>
+      <stop offset="0.5" stop-color="#f6a44e" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#f4a04a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arrow" x1="0" y1="690" x2="0" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3a86dc"/>
+      <stop offset="1" stop-color="#2c63b3"/>
+    </linearGradient>
+    <clipPath id="shape"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#0b2a4a" flood-opacity="0.30"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#shape)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <g stroke="#ffffff" stroke-opacity="0.12" stroke-width="3">
+      <path d="M237 100V924M374 100V924M511 100V924M648 100V924M785 100V924"/>
+      <path d="M100 237H924M100 374H924M100 511H924M100 648H924M100 785H924"/>
+    </g>
+  </g>
+  <g filter="url(#shadow)" fill="#ffffff">
+    <circle cx="420" cy="500" r="135"/>
+    <circle cx="590" cy="455" r="165"/>
+    <circle cx="320" cy="588" r="107"/>
+    <circle cx="707" cy="583" r="112"/>
+    <rect x="320" y="520" width="387" height="175"/>
+  </g>
+  <g fill="none" stroke="url(#arrow)" stroke-width="58" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 635V465"/>
+    <path d="M425 545L512 458L599 545"/>
+  </g>
+</svg>
