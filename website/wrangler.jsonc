@@ -1,5 +1,5 @@
 {
-  "name": "drivesync-site",
+  "name": "shootcal-backup-site",
   "main": "./worker.mjs",
   "compatibility_date": "2026-12-02",
   "workers_dev": false,
@@ -10,6 +10,7 @@
     "run_worker_first": true
   },
   "routes": [
+    { "pattern": "backup.shootcal.com", "custom_domain": true },
     { "pattern": "drivesyncapp.com", "custom_domain": true },
     { "pattern": "www.drivesyncapp.com", "custom_domain": true }
   ]

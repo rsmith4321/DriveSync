@@ -1,4 +1,6 @@
-# DriveSync website
+# ShootCal Backup website
+
+Live at https://backup.shootcal.com/ (Cloudflare Worker `shootcal-backup-site`). The old drivesyncapp.com address redirects there.
 
 The production document root is `website/public`. The landing page and setup guide ship as static HTML. The site works without JavaScript and uses a local script for the optional appearance toggle.
 

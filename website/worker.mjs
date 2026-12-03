@@ -1,9 +1,13 @@
+const HOME = "backup.shootcal.com";
+// The app's earlier name. Its old address keeps working and sends people to the new site.
+const OLD = new Set(["drivesyncapp.com", "www.drivesyncapp.com"]);
+
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
-    if (url.hostname === "www.drivesyncapp.com" || url.protocol === "http:") {
+    if (OLD.has(url.hostname) || url.protocol === "http:") {
       url.protocol = "https:";
-      url.hostname = "drivesyncapp.com";
+      url.hostname = HOME;
       url.port = "";
       return Response.redirect(url, 308);
     }

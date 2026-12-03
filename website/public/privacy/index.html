@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Privacy · ShootCal Backup</title>
+  <meta name="description" content="What ShootCal Backup reads on your Mac and in Google Drive, what it stores, and what it never sends anywhere.">
+  <link rel="canonical" href="https://backup.shootcal.com/privacy/">
+  <link rel="icon" href="/assets/shootcal-backup-icon.png" type="image/png">
+  <meta property="og:title" content="ShootCal Backup privacy">
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/setup.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="ShootCal Backup home">
+        <img src="/assets/shootcal-backup-icon.png" alt="" width="38" height="38">
+        <span>ShootCal Backup</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="/#features">Features</a>
+        <a href="/#modes">Sync modes</a>
+        <a href="/setup/">Setup guide</a>
+        <a href="/#faq">FAQ</a>
+      </nav>
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" data-theme-toggle hidden>
+          <span aria-hidden="true" class="theme-moon">☾</span>
+          <span aria-hidden="true" class="theme-sun">☀</span>
+        </button>
+        <a class="button button-primary button-small" href="https://github.com/rsmith4321/ShootCal-Backup/releases/download/v0.4.0/ShootCal-Backup-0.4.0-Apple-Silicon.zip">Download</a>
+      </div>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <div class="guide-intro"><div class="container">
+      <a class="guide-back" href="/">← ShootCal Backup for Mac</a>
+      <h1>Privacy</h1>
+      <p class="lead">ShootCal Backup copies the folders you choose from your Mac to your own Google Drive. Your files go straight from your Mac to Google. Nothing passes through ShootCal’s servers, and there’s no account, analytics or tracking.</p>
+      <p>Last updated December 2, 2026.</p>
+    </div></div>
+    <div class="container guide-layout">
+      <nav class="guide-index" aria-label="On this page">
+        <strong>On this page</strong>
+        <a href="#mac">On your Mac</a>
+        <a href="#drive">In Google Drive</a>
+        <a href="#stored">What it stores</a>
+        <a href="#never">What it never does</a>
+        <a href="#google">Google API data</a>
+        <a href="#remove">Removing access</a>
+        <a href="#contact">Contact</a>
+      </nav>
+      <article class="guide-article">
+        <section id="mac"><h2>On your Mac</h2>
+          <p>ShootCal Backup reads the folders you add to a backup, so it can compare them with Google Drive and upload new and changed files. It doesn’t read other folders. If you restore an earlier version, it saves that file where you choose.</p>
+        </section>
+        <section id="drive"><h2>In Google Drive</h2>
+          <p>You choose how ShootCal Backup connects:</p>
+          <ul>
+            <li><strong>Quick setup with ShootCal</strong> uses ShootCal’s Google client with the <code>drive.file</code> permission. ShootCal Backup can see and change only the files and folders it creates. It can’t see anything else in your Drive.</li>
+            <li><strong>Your own Google API client</strong> uses a client in your own Google Cloud project, with the permission you pick: the same limited access, or full Drive access so it can back up into folders that already exist.</li>
+          </ul>
+          <p>It uses that access only to list, upload, compare and move files in the backup folders you set up, and to show folder sizes. In Mirror mode, files that no longer exist on your Mac are moved to a <code>_Replaced</code> folder in Drive so you can recover them.</p>
+        </section>
+        <section id="stored"><h2>What it stores</h2>
+          <p>Your backups, history and folder sizes are kept on your Mac in <code>~/Library/Application Support/ShootCal Backup</code>. Google sign-in tokens and any client secret are kept in your macOS login Keychain, never in a file.</p>
+        </section>
+        <section id="never"><h2>What it never does</h2>
+          <ul>
+            <li>It never sends your files, file names, folder lists or sign-in tokens to ShootCal or anyone else. Its only connections are to Google’s sign-in and Drive services.</li>
+            <li>It has no account, no analytics and no advertising, and it doesn’t sell or share data.</li>
+            <li>It doesn’t use your Google data to train AI models.</li>
+          </ul>
+        </section>
+        <section id="google"><h2>Google API data</h2>
+          <p>ShootCal Backup’s use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. Quick setup signs in through ShootCal’s Google project, so Google’s consent screen shows the ShootCal name and links to <a href="https://shootcal.com/privacy/">ShootCal’s privacy policy</a>, which also covers ShootCal Backup.</p>
+        </section>
+        <section id="remove"><h2>Removing access</h2>
+          <p>In the app, open <strong>Google Drive</strong> and choose <strong>Remove…</strong> to forget a sign-in. You can also revoke access any time in your <a href="https://myaccount.google.com/connections">Google Account’s third-party connections</a>. Deleting a backup in the app removes its settings from your Mac; nothing is deleted from your Mac’s folders or from Google Drive. Your backup files stay in your Drive until you delete them.</p>
+        </section>
+        <section id="contact"><h2>Contact</h2>
+          <p>Questions about privacy: <a href="mailto:support@shootcal.com">support@shootcal.com</a>. ShootCal Backup is made by Ryan Smith Photography, LLC, the makers of ShootCal.</p>
+        </section>
+      </article>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="brand" href="/" aria-label="ShootCal Backup home">
+          <img src="/assets/shootcal-backup-icon.png" alt="" width="38" height="38" loading="lazy">
+          <span>ShootCal Backup</span>
+        </a>
+        <p>Free, from the makers of <a href="https://shootcal.com/">ShootCal</a>.</p>
+      </div>
+      <nav aria-label="Footer">
+        <a href="/setup/">Setup guide</a>
+        <a href="https://github.com/rsmith4321/ShootCal-Backup">Source code</a>
+        <a href="https://github.com/rsmith4321/ShootCal-Backup/issues">Get help</a>
+        <a href="/privacy/" aria-current="page">Privacy</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

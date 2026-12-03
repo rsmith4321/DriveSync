@@ -1,7 +1,7 @@
 (() => {
   const root = document.documentElement;
   const preference = window.matchMedia('(prefers-color-scheme: dark)');
-  const key = 'drivesync-theme';
+  const key = 'shootcal-backup-theme';
   let saved;
 
   try {

@@ -1,4 +1,4 @@
 User-agent: *
 Disallow:
 
-Sitemap: https://drivesyncapp.com/sitemap.xml
+Sitemap: https://backup.shootcal.com/sitemap.xml
