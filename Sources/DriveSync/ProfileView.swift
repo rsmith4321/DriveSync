@@ -98,7 +98,25 @@ struct ProfileView: View {
         model.savePairChanges(copy)
     }
 
+    /// This backup's run while it's going.
+    private var activeRun: RunReport? {
+        guard let live = model.liveReport(for: profile.id), live.state.isActive else { return nil }
+        return live
+    }
+
+    /// While this backup runs, the greyed button says what it's doing instead of looking broken.
+    private var backUpTitle: String {
+        guard let run = activeRun else { return "Back Up Now" }
+        return run.uploadComparisonComplete == false ? "Comparing Folders…" : "Backing Up…"
+    }
+
     private var backUpHelp: String {
+        if let run = activeRun {
+            return run.uploadComparisonComplete == false
+                ? "This backup has started. It's comparing your folders with Google Drive first, and uploads start on their own when that's done."
+                : "This backup is running. Use Pause or Stop to control it."
+        }
+        if model.isRunning { return "Another backup is running. You can start this one when it finishes." }
         let modes = Set(profile.pairs.map(\.mode))
         if modes == [.update] { return "Upload new files and changes from the Mac. Keep Drive-only files and newer Drive copies." }
         if modes == [.mirror] { return "Apply Mac changes to Drive and move Drive-only files into \(PairRules.reserved)." }
@@ -151,7 +169,7 @@ struct ProfileView: View {
             Button {
                 model.start(profile)
             } label: {
-                Label("Back Up Now", systemImage: "icloud.and.arrow.up")
+                Label(backUpTitle, systemImage: "icloud.and.arrow.up")
                     .labelStyle(.titleAndIcon)
             }
             .help(backUpHelp)
