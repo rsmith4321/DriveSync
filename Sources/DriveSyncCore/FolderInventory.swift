@@ -208,6 +208,7 @@ public enum FolderInventory {
         let pipe = Pipe()
         process.standardOutput = pipe
         try process.run()
+        Spawn.endWithApp(process)
         defer {
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
             process.waitUntilExit()

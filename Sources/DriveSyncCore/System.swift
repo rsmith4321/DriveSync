@@ -77,6 +77,15 @@ enum Spawn {
         try detached(["__engine-watch", String(owner), ownerStamp, String(child), childStamp])
     }
 
+    /// Stops a helper rclone (such as a size listing) if the app quits or crashes while it runs.
+    /// Only the app bundle does this; command-line and test runs end their helpers themselves.
+    static func endWithApp(_ helper: Process) {
+        guard Bundle.main.bundleURL.pathExtension == "app", helper.isRunning,
+              let ownerStamp = processStamp(getpid()), let childStamp = processStamp(helper.processIdentifier)
+        else { return }
+        try? detached(["__engine-watch", String(getpid()), ownerStamp, String(helper.processIdentifier), childStamp])
+    }
+
     static func untrackEngine(_ pid: pid_t) {
         guard let url = try? engineURL, let child = try? JSON.read(EngineProcess.self, at: url),
               child.pid == pid else { return }
