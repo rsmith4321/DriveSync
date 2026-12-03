@@ -155,8 +155,11 @@ struct FolderActivityDashboard: View {
             transferName(item.file.name, pair: item.pair.name)
             Spacer()
             if item.file.size > 0 {
-                Text("\(item.file.percentage)% of \(byteLabel(item.file.size))")
+                // Small files go up in one piece and then wait for Google to confirm them.
+                Text(item.file.percentage >= 100 ? "Confirming · \(byteLabel(item.file.size))"
+                                                 : "\(item.file.percentage)% of \(byteLabel(item.file.size))")
                     .monospacedDigit().foregroundStyle(.secondary)
+                    .help(item.file.percentage >= 100 ? "Sent; waiting for Google Drive to confirm the upload." : "")
             }
         }
     }
