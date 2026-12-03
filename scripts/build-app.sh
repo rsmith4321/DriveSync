@@ -8,7 +8,10 @@ version=$(cat VERSION)
 build_number=${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}
 
 bash scripts/prepare-engine.sh
-swift build -c release --arch arm64
+# SwiftPM stamps the deployment target as the SDK version, so macOS would draw the window in its
+# old pre-Liquid Glass style. Stamp the SDK the app is really built with.
+sdk_version=$(xcrun --sdk macosx --show-sdk-version)
+swift build -c release --arch arm64 -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$sdk_version"
 bin=$(swift build -c release --arch arm64 --show-bin-path)
 
 app="build/ShootCal Backup.app"

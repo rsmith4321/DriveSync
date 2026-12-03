@@ -7,6 +7,7 @@
 - Connect Google Drive offers your own Google API client (recommended) or Quick setup with ShootCal, a one-click sign-in that sees only the files this app uploads.
 - Nightly backups run from one background agent you approve in Login Items.
 - New Backup is the first item under Backups in the sidebar.
+- The window uses the current macOS look (the app is now marked as built with the current SDK, not macOS 14's).
 - When Google sign-in finishes, the browser shows a ShootCal Backup page instead of rclone's plain one.
 
 ## 0.3.8
