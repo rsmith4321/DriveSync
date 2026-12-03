@@ -47,7 +47,7 @@ public enum RunStore {
             guard report.state.isActive, !isStarting(report) else { return report }
             report.state = .failed
             report.googleDriveLimit?.retrying = false
-            report.message = "The backup stopped unexpectedly (the Mac may have restarted). Run it again to continue."
+            report.message = "The backup stopped before it finished. Choose Back Up Now to continue; files already on Drive won’t upload again."
             for i in report.pairs.indices where report.pairs[i].state.isActive {
                 report.pairs[i].state = .failed
             }

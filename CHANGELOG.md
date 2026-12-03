@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5
+
+- The menu bar item is now a standard Mac menu, so it always draws with a proper background and edge. It shows progress, Pause, Resume, Stop, Settings and Quit.
+- When a backup stops before it finishes, the menu offers **Continue Backup**, and the message no longer guesses that the Mac restarted.
+
 ## 0.3.4
 
 - Folder Activity shows the combined size of the selected Mac files, including matching files already backed up. The first measurement runs locally, even when the backup is paused. Refresh Mac Size updates it without contacting Drive.

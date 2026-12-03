@@ -50,7 +50,7 @@ struct DriveSyncApp: App {
         } label: {
             Image(systemName: menuBarSymbol)
         }
-        .menuBarExtraStyle(.window)
+        .menuBarExtraStyle(.menu)
     }
 
     private var menuBarSymbol: String {
