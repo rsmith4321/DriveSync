@@ -14,7 +14,7 @@ public enum CLI {
     }
 
     static let usage = """
-    Usage: drivesync <command> [options]
+    Usage: \(Brand.command) <command> [options]
 
       run --profile NAME          Back up now (each pair in its Update or Mirror mode) and
                                   wait. Uses the backup's time limit. Exit 0 when complete.

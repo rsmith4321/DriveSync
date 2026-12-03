@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (ShootCal Backup)
+
+- DriveSync is now ShootCal Backup, from the makers of ShootCal. Import from DriveSync brings over backups, Google Drive connections, history and sizes; DriveSync's copy is left as it is.
+- Connect Google Drive offers your own Google API client (recommended) or Quick setup with ShootCal, a one-click sign-in that sees only the files this app uploads.
+- Nightly backups run from one background agent you approve in Login Items.
+- New Backup is the first item under Backups in the sidebar.
+
 ## 0.3.8
 
 - Google Drive is measured automatically after the Mac sizes, and again when the measurement is more than six hours old, so every folder in the tree shows its size on the Mac and on Google Drive side by side. Refresh Sizes still measures both on demand.

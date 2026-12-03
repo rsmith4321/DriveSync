@@ -9,6 +9,17 @@ struct ContentView: View {
         NavigationSplitView {
             List(selection: $model.selection) {
                 Section("Backups") {
+                    Button {
+                        model.newProfile()
+                    } label: {
+                        Label {
+                            Text("New Backup").fontWeight(.medium)
+                        } icon: {
+                            Image(systemName: "plus.circle.fill").foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Create a backup (⌘N)")
                     ForEach(model.profiles) { profile in
                         ProfileSidebarRow(profile: profile)
                             .tag(SidebarItem.profile(profile.id))
@@ -23,20 +34,6 @@ struct ContentView: View {
                 }
             }
             .listStyle(.sidebar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack {
-                    Button {
-                        model.newProfile()
-                    } label: {
-                        Label("New Backup", systemImage: "plus")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Create a backup (⌘N)")
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
             .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
         } detail: {
             switch model.selection {
