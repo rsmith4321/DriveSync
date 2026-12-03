@@ -57,29 +57,19 @@ struct ProfileView: View {
 
     private var backupPage: some View {
         VStack(spacing: 0) {
-            HStack {
-                backButton("Back to Backups") { model.openBackups() }
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            Divider()
             if profile.pairs.isEmpty {
                 emptyState
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if let live = model.liveReport(for: profile.id) {
-                            LiveProgressCard(report: live, compact: true)
+                            LiveProgressCard(report: live)
                                 .padding([.horizontal, .top], 16)
                         } else if let previous = model.lastFinishedReport(for: profile.id) {
                             LastTransferSummaryCard(report: previous)
                                 .padding([.horizontal, .top], 16)
                         }
                         pairsSection
-                        if let pair = selectedFolderPair {
-                            pairActions(for: pair)
-                        }
                         FolderActivityDashboard(profile: profile)
                             .padding(.horizontal, 16)
                     }
@@ -87,10 +77,6 @@ struct ProfileView: View {
                 }
             }
         }
-    }
-
-    private var selectedFolderPair: FolderPair? {
-        profile.pairs.first { $0.id == selectedPair } ?? profile.pairs.first
     }
 
     private func backButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -150,6 +136,7 @@ struct ProfileView: View {
                 showSchedule = true
             } label: {
                 Label("Schedule", systemImage: profile.schedule.enabled ? "moon.fill" : "moon")
+                    .labelStyle(.titleAndIcon)
             }
             .help(profile.schedule.enabled ? scheduleSummary : "Set up a nightly backup")
 
@@ -157,6 +144,7 @@ struct ProfileView: View {
                 model.openComparison(profile, pairID: selectedPair, compareAll: true)
             } label: {
                 Label("Compare", systemImage: "arrow.left.arrow.right.square")
+                    .labelStyle(.titleAndIcon)
             }
             .help("Open the preview for this backup and compare any folder pair without results")
             .disabled(profile.pairs.isEmpty || (model.isRunning && !profile.pairs.contains { model.compares[$0.id] != nil }))
@@ -165,6 +153,7 @@ struct ProfileView: View {
                 model.start(profile)
             } label: {
                 Label("Back Up Now", systemImage: "icloud.and.arrow.up")
+                    .labelStyle(.titleAndIcon)
             }
             .help(backUpHelp)
             .disabled(profile.pairs.isEmpty || model.isRunning)
@@ -172,7 +161,6 @@ struct ProfileView: View {
             Menu {
                 Button("Add Folder Pair…") { editingPair = newPair() }
                     .disabled(model.connections.isEmpty)
-                Button("Schedule…") { showSchedule = true }
                 Divider()
                 Button("Delete Backup…", role: .destructive) { model.confirmDelete = profile }
             } label: {
@@ -210,8 +198,19 @@ struct ProfileView: View {
                             report: live?.pairs.first { $0.id == pair.id },
                             run: live,
                             compare: model.compares[pair.id],
-                            onMode: { requestMode($0, for: pair) })
-                        .tag(pair.id)
+                            onMode: { requestMode($0, for: pair) }) {
+                        Menu {
+                            pairMenu(pair)
+                        } label: {
+                            Label("Folder Pair Actions", systemImage: "ellipsis.circle")
+                                .labelStyle(.iconOnly)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help("Compare, edit, recover versions, or remove this pair")
+                    }
+                    .tag(pair.id)
                 }
             }
             .listStyle(.inset)
@@ -253,23 +252,6 @@ struct ProfileView: View {
             copy.pairs.removeAll { $0.id == pair.id }
             model.savePairChanges(copy)
         }
-    }
-
-    private func pairActions(for pair: FolderPair) -> some View {
-        HStack {
-            Button {
-                model.openComparison(profile, pairID: pair.id)
-            } label: {
-                Label(model.compares[pair.id] == nil ? "Compare Selected Pair" : "View Comparison",
-                      systemImage: "arrow.left.arrow.right.square")
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(model.isRunning && model.compares[pair.id] == nil)
-            Button("Edit Pair…") { editingPair = pair }
-            Button("Recover Versions…") { recoveryPair = pair }
-                .disabled(model.isRunning)
-        }
-        .padding(.horizontal, 16)
     }
 
     // MARK: Compare
@@ -405,12 +387,13 @@ struct IconTile: View {
     }
 }
 
-struct PairRow: View {
+struct PairRow<Actions: View>: View {
     let pair: FolderPair
     let report: PairReport?
     let run: RunReport?
     let compare: CompareState?
     let onMode: (SyncMode) -> Void
+    @ViewBuilder var actions: () -> Actions
 
     var body: some View {
         HStack(spacing: 12) {
@@ -433,6 +416,7 @@ struct PairRow: View {
             .labelsHidden()
             .fixedSize()
             .help(pair.mode.explanation)
+            actions()
         }
         .padding(.vertical, 6)
     }
@@ -454,11 +438,8 @@ struct PairRow: View {
             let status = FolderPairRunStatus(pair: report, in: run)
             Text(status.label).foregroundStyle(color(status.state))
         } else if let report, report.state.isActive {
-            if let p = report.progress, p.totalBytes > 0 {
-                ProgressView(value: p.fraction ?? 0).frame(width: 100)
-            } else {
-                Text(report.state.label).foregroundStyle(.secondary)
-            }
+            // The status card shows the backup's progress; a per-batch bar here would disagree with it.
+            Text(report.state.label).foregroundStyle(.secondary)
         } else if case .running = compare {
             ProgressView().controlSize(.small)
         } else if case .done(let result) = compare {

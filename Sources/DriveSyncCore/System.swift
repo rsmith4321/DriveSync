@@ -163,8 +163,16 @@ enum Spawn {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
-        for fd in 0...2 {
-            posix_spawn_file_actions_addopen(&actions, Int32(fd), "/dev/null", fd == 0 ? O_RDONLY : O_WRONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        // Background processes have no terminal. Keep their messages, so an early stop leaves a reason.
+        let log = WorkerLife.openLog()
+        defer { if let log { close(log) } }
+        for fd: Int32 in [1, 2] {
+            if let log {
+                posix_spawn_file_actions_adddup2(&actions, log, fd)
+            } else {
+                posix_spawn_file_actions_addopen(&actions, fd, "/dev/null", O_WRONLY, 0)
+            }
         }
         let argv: [UnsafeMutablePointer<CChar>?] = ([path] + arguments).map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }

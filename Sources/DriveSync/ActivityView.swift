@@ -1,58 +1,21 @@
 import DriveSyncCore
 import SwiftUI
 
-struct ActivityView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Group {
-            if let report = model.status, report.state.isActive || report.state == .quota {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let profile = model.profile(report.profileID), !profile.pairs.isEmpty {
-                            LiveProgressCard(report: report, compact: true)
-                            FolderActivityDashboard(profile: profile)
-                        } else {
-                            LiveProgressCard(report: report, compact: false)
-                            PairStatusList(report: report)
-                        }
-                    }
-                    .padding(20)
-                }
-            } else if let report = model.status {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ReportDetail(report: report)
-                        if let profile = model.profile(report.profileID), !profile.pairs.isEmpty {
-                            FolderActivityDashboard(profile: profile)
-                        }
-                    }
-                    .padding(20)
-                }
-            } else {
-                ContentUnavailableView("Nothing is uploading", systemImage: "icloud",
-                                       description: Text("Start a backup with Update, or turn on a nightly schedule."))
-            }
-        }
-        .navigationTitle("Activity")
-    }
-}
-
+/// The live status of a backup: what it is doing, one progress figure for the whole
+/// selection, and the controls for it.
 struct LiveProgressCard: View {
     @Environment(AppModel.self) private var model
     let report: RunReport
-    let compact: Bool
 
     var body: some View {
         let progress = report.liveProgress ?? TransferProgress()
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Image(systemName: icon).foregroundStyle(tint)
-                Text(title(progress)).font(compact ? .headline : .title3.weight(.semibold))
+                Text(title(progress)).font(.headline)
                 Spacer()
                 controls
             }
-            TransferSummaryView(report: report)
             if report.backupSettingsChanged == true {
                 BackupSettingsChangedNotice(report: report)
             }
@@ -60,37 +23,18 @@ struct LiveProgressCard: View {
                 GoogleLimitNotice(report: report)
             }
             if report.uploadComparisonComplete == false, report.state.isActive {
-                Text("Uploads begin after every selected folder has been compared.")
+                Text("Uploads start once every selected folder has been compared. Files already on Drive are skipped.")
                     .font(.callout).foregroundStyle(.secondary)
-            } else if report.state != .quota {
-                ProgressView(value: progress.fraction ?? 0)
-                    .progressViewStyle(.linear)
-                    .accessibilityLabel("Current folder transfer progress")
-                HStack(spacing: 18) {
-                    stat("Files", "\(Format.count(progress.transfers)) of \(Format.count(progress.totalTransfers))")
-                    stat("Time left", eta(progress))
-                    if let days = daysLeft(progress), days >= 1 {
-                        stat("Estimated days", "about \(Int(days.rounded(.up))) days")
-                            .help("This estimate uses transfer speed and Google Workspace’s daily upload limit. Other activity in your Google account can change it.")
-                    }
-                    if !compact { stat("Checked", Format.count(progress.checks)) }
-                }
-                if !compact && !progress.current.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Uploading now").font(.subheadline.weight(.semibold))
-                        ForEach(progress.current, id: \.name) { file in
-                            HStack {
-                                Text(file.name).lineLimit(1).truncationMode(.middle)
-                                Spacer()
-                                Text(Format.bytes(file.size)).foregroundStyle(.secondary).monospacedDigit()
-                                ProgressView(value: Double(file.percentage), total: 100).frame(width: 120)
-                            }
-                            .font(.callout)
-                        }
-                    }
-                    .padding(.top, 4)
+            } else if report.state != .quota, let overall = model.backupProgress(report) {
+                VStack(alignment: .leading, spacing: 5) {
+                    ProgressView(value: overall.fraction)
+                        .progressViewStyle(.linear)
+                        .accessibilityLabel("Backup progress")
+                    Text(caption(overall, speed: progress.paused ? 0 : progress.speed))
+                        .font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
+            TransferSummaryView(report: report)
         }
         .padding(14)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
@@ -107,36 +51,29 @@ struct LiveProgressCard: View {
 
     private func title(_ progress: TransferProgress) -> String {
         switch report.state {
-        case .paused: return "\(report.profileName): \(progress.pauseReason ?? "Paused")"
+        case .paused: return progress.pauseReason ?? "Paused"
         case .quota:
-            return report.backupSettingsChanged == true ? "\(report.profileName) needs a fresh backup" : "\(report.profileName) is waiting for Google Drive"
-        case .pending: return "\(report.profileName): starting…"
+            return report.backupSettingsChanged == true ? "Needs a fresh backup" : "Waiting for Google Drive’s upload limit"
+        case .pending: return "Starting…"
         default:
             if report.uploadComparisonComplete == false { return "Comparing selected folders…" }
-            if let pair = report.pairs.first(where: { $0.state == .running }) {
-                if progress.totalTransfers == 0 && progress.checks == 0 { return "\(pair.name): checking what changed…" }
-                return "\(pair.name): uploading"
+            return "Uploading"
+        }
+    }
+
+    private func caption(_ overall: BackupProgress, speed: Double) -> String {
+        let percent = Int((overall.fraction * 100).rounded(.down))
+        var parts = [overall.wholeSelection ? "\(percent)% of the selected folders are on Google Drive"
+                                            : "\(percent)% of this backup uploaded"]
+        if overall.remaining > 0, speed > 0 {
+            let seconds = Double(overall.remaining) / speed
+            if seconds < 86_400 {
+                parts.append("about \(Format.duration(seconds)) left at this speed")
+            } else if let days = Format.daysLeft(remainingBytes: overall.remaining, speed: speed) {
+                parts.append("about \(Int(days.rounded(.up))) days left at this speed")
             }
-            return "\(report.profileName): uploading"
         }
-    }
-
-    private func eta(_ p: TransferProgress) -> String {
-        guard let eta = p.eta, eta > 0, !p.paused else { return "—" }
-        return Format.duration(eta)
-    }
-
-    private func daysLeft(_ p: TransferProgress) -> Double? {
-        let remaining = p.totalBytes - p.bytes
-        guard remaining > googleDailyUploadLimit / 2 else { return nil }
-        return Format.daysLeft(remainingBytes: remaining, speed: p.speed)
-    }
-
-    private func stat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).monospacedDigit()
-        }
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -153,7 +90,6 @@ struct LiveProgressCard: View {
                 }
             }
         }
-        .controlSize(compact ? .small : .regular)
     }
 }
 
@@ -189,7 +125,7 @@ struct TransferSummaryView: View {
                        ? "Size unavailable" : bytes(summary.uploadedBytes),
                    note: summary.uploadedBytesIsPartial && summary.uploadedBytes > 0
                        ? "Known file sizes" : uploadedFileCount(report.uploadedFiles) + " completed")
-            metric("Last transfer rate", symbol: "speedometer", tone: .change,
+            metric("Speed", symbol: "speedometer", tone: .change,
                    value: summary.lastRate.map { Format.speed($0.bytesPerSecond) } ?? "—",
                    note: summary.lastRate?.measuredAt?.formatted(date: .abbreviated, time: .shortened)
                        ?? (summary.lastRate == nil ? "No sample yet" : "Last recorded"))
@@ -343,34 +279,6 @@ func uploadedFileSummary(_ count: Int64, bytes: Int64) -> String {
     return bytes > 0 ? "\(files) · \(Format.bytes(bytes))" : files
 }
 
-struct PairStatusList: View {
-    let report: RunReport
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Folder pairs").font(.headline)
-            ForEach(report.pairs) { pair in
-                let status = FolderPairRunStatus(pair: pair, in: report)
-                HStack {
-                    Image(systemName: symbol(status.state)).foregroundStyle(color(status.state))
-                    VStack(alignment: .leading) {
-                        Text(pair.name)
-                        Text(pair.destination).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(status.label).foregroundStyle(.secondary)
-                    if pair.uploadedFiles > 0 {
-                        Text(uploadedFileSummary(pair.uploadedFiles, bytes: pair.uploadedBytes))
-                            .foregroundStyle(.secondary).monospacedDigit()
-                    }
-                }
-                .padding(8)
-                .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
-            }
-        }
-    }
-}
-
 func symbol(_ state: RunState) -> String {
     switch state {
     case .complete: "checkmark.circle.fill"
@@ -390,5 +298,31 @@ func color(_ state: RunState) -> Color {
     case .failed: .red
     case .paused, .quota, .timeLimit: .orange
     default: .secondary
+    }
+}
+
+extension RunReport {
+    /// A short outcome for lists and titles. The full explanation is `displayMessage`.
+    var outcomeTitle: String {
+        switch state {
+        case .complete: "Backup complete"
+        case .pending: "Starting"
+        case .running: "Uploading"
+        case .paused: "Paused"
+        case .quota: resumeAt == nil ? "Stopped at Google’s upload limit" : "Waiting for Google’s upload limit"
+        case .timeLimit: "Stopped at the time limit"
+        case .cancelled: "Stopped"
+        case .failed: "Didn’t finish"
+        }
+    }
+
+    var displayMessage: String? {
+        let text = message ?? pairs.compactMap(\.message).first
+        guard let text, text != "Stopped." else { return nil }
+        // Reports saved before 0.3.6 guessed at a restart.
+        if text.hasPrefix("The backup stopped unexpectedly") {
+            return "The backup stopped before it finished. Choose Back Up Now to continue; files already on Drive won’t upload again."
+        }
+        return text
     }
 }

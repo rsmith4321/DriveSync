@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.6
+
+- A backup that stops early now records why. Background uploads write a small log (`~/Library/Application Support/DriveSync/logs/worker.log`) instead of discarding their messages, and an upload process that macOS or another app asks to quit notes the signal before it exits. The report then says what happened instead of guessing.
+- Background uploads ignore hang-ups and broken pipes, so closing the Terminal or app that started them can't stop them.
+- Simpler window: each backup's page is the home page, with one status card, the folder pairs, recent files, and a collapsible Folders list. The separate Backups overview and Activity page are gone, as are the duplicate Compare, Edit and Recover buttons (now in each pair's **…** menu).
+- One progress figure for the whole backup: how much of the selected Mac folders is on Google Drive, with an estimate that accounts for Google's 750 GB daily limit. The per-batch file count and time estimate are gone.
+- One **Refresh Sizes** button. Folder rows no longer show "Status unknown", and the Drive size column appears once Drive sizes have been measured.
+- Toolbar buttons show their names. Reports are now **History**, with short outcomes; interrupted-file messages are summarized and other upload messages sit behind a disclosure.
+
 ## 0.3.5
 
 - The menu bar item is now a standard Mac menu, so it always draws with a proper background and edge. It shows progress, Pause, Resume, Stop, Settings and Quit.

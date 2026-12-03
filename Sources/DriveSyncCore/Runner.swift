@@ -47,7 +47,7 @@ public enum RunStore {
             guard report.state.isActive, !isStarting(report) else { return report }
             report.state = .failed
             report.googleDriveLimit?.retrying = false
-            report.message = "The backup stopped before it finished. Choose Back Up Now to continue; files already on Drive won’t upload again."
+            report.message = interruptedMessage(WorkerLife.takeExit(since: report.startedAt))
             for i in report.pairs.indices where report.pairs[i].state.isActive {
                 report.pairs[i].state = .failed
             }
@@ -63,6 +63,12 @@ public enum RunStore {
             report.backupSettingsChanged = true
         }
         return report
+    }
+
+    static func interruptedMessage(_ exit: WorkerLife.Exit?) -> String {
+        let reason = exit.map { " \($0.reason)" }
+            ?? " Its upload process ended without saying why, which usually means another app or macOS closed it."
+        return "The backup stopped before it finished.\(reason) Choose Back Up Now to continue; files already on Drive won’t upload again."
     }
 
     public static func waitingStatus(profileID: UUID) -> RunReport? {
@@ -479,6 +485,8 @@ public enum RunStore {
         let deadline = unattended ? job.profile.schedule.windowHours.map { Date().addingTimeInterval($0 * 3600) } : nil
         let sleep = SleepAssertion(job.profile.schedule.preventSleep)
         defer { _ = sleep; _ = lock }
+        WorkerLife.log("Backup \(job.report.id.uuidString) (\(job.report.trigger.rawValue)) started.")
+        defer { WorkerLife.log("Backup \(job.report.id.uuidString) ended: \(job.report.state.rawValue).") }
         job.report.state = .running
         job.report.message = nil
         job.report.resumeAt = nil

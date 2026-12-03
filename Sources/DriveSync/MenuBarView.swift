@@ -42,7 +42,7 @@ struct MenuBarView: View {
     @ViewBuilder
     private func status(_ report: RunReport) -> some View {
         let active = report.state.isActive || report.state == .quota
-        Text(active ? "\(report.profileName): \(report.state.label)" : report.headline)
+        Text(active ? "\(report.profileName): \(report.state.label)" : "\(report.profileName): \(report.outcomeTitle)")
         if active {
             ForEach(progressLines(report), id: \.self) { Text($0) }
             if report.state == .running {
@@ -56,7 +56,7 @@ struct MenuBarView: View {
                 }
             }
         } else {
-            Text("\(report.profileName) · \(report.startedAt.formatted(date: .abbreviated, time: .shortened))")
+            Text(report.startedAt.formatted(date: .abbreviated, time: .shortened))
             Text("Uploaded \(uploadedFileSummary(report.uploadedFiles, bytes: report.uploadedBytes))")
             if [.failed, .cancelled, .timeLimit].contains(report.state), !model.isRunning,
                let profile = model.profile(report.profileID), !profile.pairs.isEmpty {
@@ -70,18 +70,18 @@ struct MenuBarView: View {
             guard let resume = report.resumeAt else { return ["Waiting for Google's daily upload limit"] }
             return ["Continues at \(resume.formatted(date: .omitted, time: .shortened))"]
         }
+        if report.uploadComparisonComplete == false { return ["Comparing selected folders…"] }
         guard let p = report.liveProgress else { return [] }
         var lines: [String] = []
-        if p.totalBytes > 0 {
-            let percent = Int(((p.fraction ?? 0) * 100).rounded(.down))
-            lines.append("\(percent)% · \(Format.bytes(p.bytes)) of \(Format.bytes(p.totalBytes))")
+        if let overall = model.backupProgress(report) {
+            let percent = Int((overall.fraction * 100).rounded(.down))
+            lines.append(overall.wholeSelection ? "\(percent)% on Drive · \(Format.bytes(overall.remaining)) left"
+                                                : "\(percent)% · \(Format.bytes(overall.remaining)) left")
         }
         if p.paused {
             lines.append(p.pauseReason ?? "Paused")
         } else if p.speed > 0 {
-            var line = Format.speed(p.speed)
-            if let eta = p.eta, eta > 0 { line += " · \(Format.duration(eta)) left" }
-            lines.append(line)
+            lines.append(Format.speed(p.speed))
         }
         return lines
     }

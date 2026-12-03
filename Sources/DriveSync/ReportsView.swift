@@ -11,10 +11,13 @@ struct ReportsView: View {
                 HStack(alignment: .top) {
                     Image(systemName: symbol(report.state)).foregroundStyle(color(report.state))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(report.profileName).fontWeight(.medium)
-                        Text(report.startedAt.formatted(date: .abbreviated, time: .shortened))
+                        Text(report.outcomeTitle).fontWeight(.medium)
+                        Text("\(report.profileName) · \(report.startedAt.formatted(date: .abbreviated, time: .shortened))")
                             .font(.caption).foregroundStyle(.secondary)
-                        Text(report.headline).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        if report.uploadedFiles > 0 {
+                            Text("Uploaded \(uploadedFileSummary(report.uploadedFiles, bytes: report.uploadedBytes))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .tag(report.id)
@@ -25,13 +28,13 @@ struct ReportsView: View {
                 if let report = model.history.first(where: { $0.id == selected }) ?? model.history.first {
                     ScrollView { ReportDetail(report: report).padding(20) }
                 } else {
-                    ContentUnavailableView("No reports yet", systemImage: "doc.text",
-                                           description: Text("A report appears here after each backup. DriveSync keeps 90 days."))
+                    ContentUnavailableView("No backups yet", systemImage: "clock.arrow.circlepath",
+                                           description: Text("Each backup is listed here when it ends. DriveSync keeps 90 days."))
                 }
             }
             .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("Reports")
+        .navigationTitle("History")
     }
 }
 
@@ -45,9 +48,12 @@ struct ReportDetail: View {
                     .font(.system(size: 34))
                     .foregroundStyle(color(report.state))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(report.headline).font(.title2.weight(.semibold))
+                    Text(report.outcomeTitle).font(.title2.weight(.semibold))
                     Text(subtitle).foregroundStyle(.secondary)
                 }
+            }
+            if let message = report.displayMessage, report.state != .complete {
+                Text(message).font(.callout).textSelection(.enabled)
             }
 
             TransferSummaryView(report: report)
@@ -90,16 +96,31 @@ struct ReportDetail: View {
                         if pair.removedFiles > 0 {
                             Text("\(Format.count(pair.removedFiles)) files gone from the Mac moved to \(PairRules.reserved) in Drive").font(.callout)
                         }
-                        if let left = pair.remainingBytes, left > 0 {
+                        if report.pairs.count > 1, let left = pair.remainingBytes, left > 0 {
                             let label = report.uploadComparisonComplete == false ? "Found so far" : "Still to upload"
                             Text("\(label): \(Format.count(pair.remainingFiles ?? 0)) files (\(Format.bytes(left)))").font(.callout)
                         }
-                        if let message = pair.message {
+                        if let message = pair.message, message != report.message, message != "Stopped." {
                             Text(message).font(.callout).foregroundStyle(pair.state == .complete ? Color.secondary : Color.orange)
                         }
-                        ForEach(pair.errors, id: \.self) { error in
-                            Label(error, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.red)
-                                .textSelection(.enabled)
+                        let interrupted = pair.errors.filter { $0.localizedCaseInsensitiveContains("context canceled") }
+                        let problems = pair.errors.filter { !$0.localizedCaseInsensitiveContains("context canceled") }
+                        if !interrupted.isEmpty {
+                            Text("\(interrupted.count) \(interrupted.count == 1 ? "file was" : "files were") interrupted mid-upload and will upload again next time.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        if !problems.isEmpty {
+                            DisclosureGroup("\(problems.count) \(problems.count == 1 ? "message" : "messages") from the upload") {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ForEach(problems, id: \.self) { error in
+                                        Text(error).font(.caption).foregroundStyle(.secondary)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 4)
+                            }
+                            .font(.callout)
                         }
                     }
                     .padding(10)

@@ -7,30 +7,29 @@ struct FolderActivityDashboard: View {
 
     private var inventory: FolderSizeInventory? { model.folderSizeInventory(for: profile.id) }
 
+    @State private var showFolders = false
+
     var body: some View {
         let live = model.liveReport(for: profile.id)
         let finished = model.lastFinishedReport(for: profile.id)
         let report = live ?? finished
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Folder Activity").font(.headline)
-                Spacer()
-                sizeActions
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Label("Selected on Mac", systemImage: "internaldrive").font(.subheadline)
-                Text(inventory?.selectedLocalBytes.map(byteLabel) ?? (inventory?.isRefreshing == true ? "Measuring…" : "Size unavailable"))
-                    .font(.title3.weight(.semibold)).monospacedDigit()
-                if let date = inventory?.localMeasuredAt {
-                    Text("Measured \(date.formatted(date: .abbreviated, time: .shortened)) · Includes matching files already on Drive")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 14) {
             recentTransfers(live: live, finished: finished)
             Divider()
-            sizeStatus
-            folderColumns(live: live, report: report)
+            DisclosureGroup(isExpanded: $showFolders) {
+                VStack(alignment: .leading, spacing: 10) {
+                    sizeStatus
+                    folderColumns(live: live, report: report)
+                }
+                .padding(.top, 8)
+            } label: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Folders").font(.headline)
+                    Text(folderSummary).foregroundStyle(.secondary).monospacedDigit()
+                    Spacer()
+                    sizeActions
+                }
+            }
         }
         .padding(16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
@@ -40,12 +39,31 @@ struct FolderActivityDashboard: View {
         }
     }
 
+    private var folderSummary: String {
+        let count = profile.pairs.reduce(0) { total, pair in
+            total + (pair.includeSubfolders.isEmpty ? max(1, model.topLevelFolders(for: pair.id).count) : pair.includeSubfolders.count)
+        }
+        var text = "\(count) \(count == 1 ? "folder" : "folders")"
+        if let bytes = inventory?.selectedLocalBytes {
+            text += " · \(byteLabel(bytes)) on this Mac"
+        } else if inventory?.isRefreshing == true {
+            text += " · measuring…"
+        }
+        return text
+    }
+
+    private var showsDriveSizes: Bool {
+        inventory?.rows.values.contains { $0.values.contains { $0.driveBytes != nil } } ?? false
+    }
+
     private func folderColumns(live: RunReport?, report: RunReport?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             FolderActivityColumns {
-                columnHeading("Mac folders", symbol: "folder.fill", tone: .mac)
-                columnHeading("Google Drive", symbol: "icloud.fill", tone: .drive)
-                Text("Size on Drive").frame(maxWidth: .infinity, alignment: .trailing)
+                columnHeading("On this Mac", symbol: "folder.fill", tone: .mac)
+                columnHeading("On Google Drive", symbol: "icloud.fill", tone: .drive)
+                if showsDriveSizes {
+                    Text("Size on Drive").frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
             .font(.caption.weight(.semibold))
             .padding(.bottom, 8)
@@ -107,10 +125,14 @@ struct FolderActivityDashboard: View {
                     .foregroundStyle(macAvailability == .inScope ? .primary : .secondary)
                 if macAvailability == .inScope {
                     HStack(spacing: 4) {
-                        Image(systemName: status.symbol).iconTint(status.tone).accessibilityHidden(true)
-                        Text(status.label).foregroundStyle(.secondary)
+                        if status != .unknown {
+                            Image(systemName: status.symbol).iconTint(status.tone).accessibilityHidden(true)
+                            Text(status.label).foregroundStyle(.secondary)
+                        }
                         if let localBytes = sizes?.localBytes {
-                            Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
+                            if status != .unknown {
+                                Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
+                            }
                             Text(byteLabel(localBytes))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
@@ -137,17 +159,19 @@ struct FolderActivityDashboard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .help("\(pair.remote) · \(destination)")
-            Text(size.map(byteLabel) ?? "—")
-                .monospacedDigit()
-                .foregroundStyle(size == nil ? .secondary : .primary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            if showsDriveSizes {
+                Text(size.map(byteLabel) ?? "—")
+                    .monospacedDigit()
+                    .foregroundStyle(size == nil ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
         .font(.callout)
         .padding(.vertical, 7)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([
             source,
-            macAvailability == .inScope ? status.label : nil,
+            macAvailability == .inScope && status != .unknown ? status.label : nil,
             sizes?.localBytes.map { "Mac size: " + byteLabel($0) },
             "Google Drive, \(pair.remote), \(destination)",
             macAvailability == .absent ? "Drive only" : nil,
@@ -195,10 +219,11 @@ struct FolderActivityDashboard: View {
     private var sizeActions: some View {
         if inventory?.isRefreshing == true {
             Button("Cancel Size Refresh") { model.cancelFolderSizes(for: profile.id) }
+                .controlSize(.small)
         } else {
-            Button("Refresh Mac Size") { model.refreshFolderSizes(for: profile, localOnly: true) }
             Button("Refresh Sizes") { model.refreshFolderSizes(for: profile) }
-                .help("Measure the folders on your Mac and Google Drive. Large backups can take time to scan.")
+                .controlSize(.small)
+                .help("Measure every selected folder on this Mac and on Google Drive. Large backups take a few minutes.")
         }
     }
 
@@ -211,10 +236,8 @@ struct FolderActivityDashboard: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if let updated = inventory?.refreshedAt {
-                Text("Drive sizes refreshed \(updated.formatted(date: .abbreviated, time: .shortened))")
-            } else if inventory?.isRefreshing != true {
-                Text("Refresh Sizes measures current folder contents. Sizes are separate from the amount left to upload.")
+            if let updated = inventory?.refreshedAt ?? inventory?.localMeasuredAt {
+                Text("Sizes measured \(updated.formatted(date: .abbreviated, time: .shortened))")
             }
             if let error = inventory?.error {
                 Label {
@@ -239,10 +262,9 @@ struct FolderActivityDashboard: View {
                     HStack {
                         transferName(item.file.name, pair: item.pair.name)
                         Spacer()
-                        Text("\(item.file.percentage)%").monospacedDigit()
-                        ProgressView(value: Double(item.file.percentage), total: 100)
-                            .frame(width: 70)
-                            .accessibilityLabel("Upload progress")
+                        if item.file.size > 0 {
+                            Text(byteLabel(item.file.size)).monospacedDigit().foregroundStyle(.secondary)
+                        }
                     }
                     .font(.callout)
                 }
@@ -305,9 +327,9 @@ private struct FolderActivityColumns: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(.unspecified).width }
-            + spacing * 2
+            + spacing * CGFloat(max(0, subviews.count - 1))
         let width = proposal.width ?? ideal
-        let widths = columnWidths(for: width)
+        let widths = columnWidths(for: width, count: subviews.count)
         let height = zip(subviews, widths).map { view, width in
             view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         }.max() ?? 0
@@ -316,21 +338,25 @@ private struct FolderActivityColumns: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX
-        for (view, width) in zip(subviews, columnWidths(for: bounds.width)) {
+        for (view, width) in zip(subviews, columnWidths(for: bounds.width, count: subviews.count)) {
             view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
                        proposal: ProposedViewSize(width: width, height: nil))
             x += width + spacing
         }
     }
 
-    private func columnWidths(for width: CGFloat) -> [CGFloat] {
+    private func columnWidths(for width: CGFloat, count: Int) -> [CGFloat] {
+        guard count > 2 else {
+            let pathWidths = max(0, width - spacing)
+            return [pathWidths * 0.40, pathWidths * 0.60]
+        }
         let sizeWidth = min(105, width / 4)
         let pathWidths = max(0, width - sizeWidth - spacing * 2)
         return [pathWidths * 0.40, pathWidths * 0.60, sizeWidth]
     }
 }
 
-private enum FolderRunStatus {
+private enum FolderRunStatus: Equatable {
     case unknown, waiting, uploading, complete, completedLastRun
 
     var label: String {

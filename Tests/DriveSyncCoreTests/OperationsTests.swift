@@ -444,6 +444,39 @@ struct OperationsTests {
         }
     }
 
+    @Test func aWorkerAskedToQuitRecordsWhyTheBackupStopped() throws {
+        try withFixture { fixture in
+            let profile = try fixture.profile()
+            try fixture.save(profile)
+            let shim = try fixture.engine("""
+                printf %s "$$" > "$DRIVESYNC_OPS_MARKER"
+                exec /bin/sleep 60
+                """)
+            let worker = try fixture.start(["run", "--profile", profile.name], engine: shim)
+            defer { fixture.stopProcess(worker) }
+            try #require(fixture.wait {
+                fixture.enginePID != nil
+                    && FileManager.default.fileExists(atPath: fixture.state.appendingPathComponent("runtime/engine.json").path)
+            })
+            let child = try #require(fixture.enginePID)
+            kill(worker.processIdentifier, SIGTERM)
+            worker.waitUntilExit()
+            #expect(worker.terminationStatus == 128 + SIGTERM)
+            #expect(fixture.wait { kill(child, 0) != 0 })
+            #expect(try fixture.command(["status"]) == 0)
+            let report = try fixture.report()
+            #expect(report.state == .failed)
+            #expect(report.message?.contains("asked to quit (SIGTERM)") == true)
+            #expect(!FileManager.default.fileExists(atPath: fixture.state.appendingPathComponent("runtime/worker-exit.json").path))
+        }
+    }
+
+    @Test func aWorkerThatVanishesSaysSoInsteadOfGuessingARestart() {
+        let message = RunStore.interruptedMessage(nil)
+        #expect(message.contains("ended without saying why"))
+        #expect(!message.contains("restarted"))
+    }
+
     private func withFixture(_ test: (Fixture) throws -> Void) throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

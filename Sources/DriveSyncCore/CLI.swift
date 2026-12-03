@@ -45,6 +45,8 @@ public enum CLI {
             return args[i + 1]
         }
         let json = args.contains("--json")
+        let runsBackups = ["run", "__worker", "__nightly", "__retry"].contains(command)
+        if runsBackups { WorkerLife.begin() }
         do {
             switch command {
             case "help", "--help", "-h":
@@ -173,7 +175,11 @@ public enum CLI {
                 return 2
             }
         } catch {
-            fputs("drivesync: \(error.localizedDescription)\n", stderr)
+            if runsBackups {
+                WorkerLife.record("It ended with an error: \(error.localizedDescription)")
+            } else {
+                fputs("drivesync: \(error.localizedDescription)\n", stderr)
+            }
             return 1
         }
     }

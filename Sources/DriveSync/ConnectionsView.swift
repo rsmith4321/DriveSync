@@ -49,7 +49,7 @@ struct ConnectionsView: View {
                 .listStyle(.inset)
             }
         }
-        .navigationTitle("Connections")
+        .navigationTitle("Google Drive")
         .toolbar {
             ToolbarItemGroup {
                 Button {

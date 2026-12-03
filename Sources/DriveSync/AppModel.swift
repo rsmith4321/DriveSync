@@ -7,9 +7,15 @@ import UserNotifications
 enum SidebarItem: Hashable {
     case backups
     case profile(UUID)
-    case activity
     case reports
     case connections
+}
+
+struct BackupProgress: Equatable {
+    var fraction: Double
+    var remaining: Int64
+    /// True when the fraction covers every selected Mac folder, not just this run.
+    var wholeSelection: Bool
 }
 
 private struct ComparisonDestination {
@@ -120,6 +126,19 @@ final class AppModel {
     func liveReport(for profile: UUID) -> RunReport? {
         if let status, status.profileID == profile, status.state.isActive || status.state == .quota { return status }
         return RunStore.waitingStatus(profileID: profile)
+    }
+
+    /// One progress figure for a run: how much of the selected Mac folders is on Drive when
+    /// the run covers the whole backup and the Mac size is known, otherwise this run's share.
+    func backupProgress(_ report: RunReport) -> BackupProgress? {
+        guard report.uploadComparisonComplete == true, let remaining = report.remainingBytes else { return nil }
+        if report.selectedPairID == nil, let local = folderSizeInventory(for: report.profileID)?.selectedLocalBytes,
+           local > 0, remaining <= local {
+            return BackupProgress(fraction: 1 - Double(remaining) / Double(local), remaining: remaining, wholeSelection: true)
+        }
+        let total = report.uploadedBytes + remaining
+        guard total > 0 else { return nil }
+        return BackupProgress(fraction: Double(report.uploadedBytes) / Double(total), remaining: remaining, wholeSelection: false)
     }
 
     func loadFolderNames(for profile: Profile) { folderSizeStore.loadFolderNames(for: profile) }

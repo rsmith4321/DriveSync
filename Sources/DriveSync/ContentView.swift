@@ -8,12 +8,9 @@ struct ContentView: View {
         @Bindable var model = model
         NavigationSplitView {
             List(selection: $model.selection) {
-                Section {
-                    Label("Backups", systemImage: "rectangle.grid.1x2")
-                        .tag(SidebarItem.backups)
+                Section("Backups") {
                     ForEach(model.profiles) { profile in
                         ProfileSidebarRow(profile: profile)
-                            .padding(.leading, 8)
                             .tag(SidebarItem.profile(profile.id))
                             .contextMenu {
                                 Button("Delete Backup…", role: .destructive) { model.confirmDelete = profile }
@@ -21,15 +18,8 @@ struct ContentView: View {
                     }
                 }
                 Section("Library") {
-                    Label {
-                        Text("Activity")
-                    } icon: {
-                        Image(systemName: "chart.bar.xaxis")
-                    }
-                    .badge(model.isRunning ? Text("Live") : nil)
-                    .tag(SidebarItem.activity)
-                    Label("Reports", systemImage: "list.bullet.clipboard").tag(SidebarItem.reports)
-                    Label("Connections", systemImage: "person.crop.circle.badge.checkmark").tag(SidebarItem.connections)
+                    Label("History", systemImage: "clock.arrow.circlepath").tag(SidebarItem.reports)
+                    Label("Google Drive", systemImage: "person.crop.circle.badge.checkmark").tag(SidebarItem.connections)
                 }
             }
             .listStyle(.sidebar)
@@ -51,15 +41,19 @@ struct ContentView: View {
         } detail: {
             switch model.selection {
             case .backups, .none:
-                BackupsOverview()
+                if let first = model.profiles.first, model.profiles.count == 1 {
+                    // One backup: its page is the home page.
+                    ProfileView(profile: first).id(first.id)
+                        .onAppear { model.openProfile(first.id) }
+                } else {
+                    BackupsOverview()
+                }
             case .profile(let id):
                 if let profile = model.profile(id) {
                     ProfileView(profile: profile).id(id)
                 } else {
                     BackupsOverview()
                 }
-            case .activity:
-                ActivityView()
             case .reports:
                 ReportsView()
             case .connections:
@@ -77,6 +71,7 @@ struct ContentView: View {
     }
 }
 
+/// Shown with no backups yet, or to choose between several.
 private struct BackupsOverview: View {
     @Environment(AppModel.self) private var model
 
@@ -92,74 +87,33 @@ private struct BackupsOverview: View {
                         .buttonStyle(.borderedProminent)
                 }
             } else {
-                VStack(spacing: 0) {
-                    if let current = model.status, let live = model.liveReport(for: current.profileID) {
-                        VStack(alignment: .leading, spacing: 8) {
+                List {
+                    ForEach(model.profiles) { profile in
+                        Button {
+                            model.openProfile(profile.id)
+                        } label: {
                             HStack {
-                                Text(live.profileName).font(.headline)
-                                Text(live.state.label).font(.callout).foregroundStyle(.secondary)
+                                ProfileSidebarRow(profile: profile)
                                 Spacer()
-                                if model.profile(live.profileID) != nil {
-                                    Button("Open Backup") { model.openProfile(live.profileID) }
-                                }
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
                             }
-                            TransferSummaryView(report: live)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
                         }
-                        .padding(14)
-                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
-                        .padding([.horizontal, .top], 16)
-                    }
-                    if let profile = model.profiles.first, model.profiles.count == 1, !profile.pairs.isEmpty {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 12) {
-                                if model.liveReport(for: profile.id) == nil {
-                                    HStack {
-                                        ProfileSidebarRow(profile: profile)
-                                        Spacer()
-                                        Button("Open Backup") { model.openProfile(profile.id) }
-                                    }
-                                    if let previous = model.lastFinishedReport(for: profile.id) {
-                                        LastTransferSummaryCard(report: previous)
-                                    }
-                                }
-                                FolderActivityDashboard(profile: profile)
-                            }
-                            .padding(16)
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens this backup")
+                        .contextMenu {
+                            Button("Delete Backup…", role: .destructive) { model.confirmDelete = profile }
                         }
-                    } else {
-                        backupList
                     }
                 }
+                .listStyle(.inset)
             }
         }
         .navigationTitle("Backups")
-    }
-
-    private var backupList: some View {
-        List {
-            ForEach(model.profiles) { profile in
-                Button {
-                    model.openProfile(profile.id)
-                } label: {
-                    HStack {
-                        ProfileSidebarRow(profile: profile)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens this backup")
-                .contextMenu {
-                    Button("Delete Backup…", role: .destructive) { model.confirmDelete = profile }
-                }
-            }
-        }
-        .listStyle(.inset)
     }
 }
 
@@ -202,8 +156,9 @@ struct ProfileSidebarRow: View {
     private var subtitle: String {
         if let live {
             if live.state == .quota && live.backupSettingsChanged == true { return "Needs a fresh backup" }
-            if let p = live.liveProgress, p.totalBytes > 0, live.state == .running {
-                return "Uploading · \(Int((p.fraction ?? 0) * 100))%"
+            if live.state == .running, live.uploadComparisonComplete == false { return "Comparing…" }
+            if live.state == .running, let overall = model.backupProgress(live) {
+                return overall.wholeSelection ? "Uploading · \(Int(overall.fraction * 100))% on Drive" : "Uploading"
             }
             return live.state.label
         }
