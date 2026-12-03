@@ -62,7 +62,7 @@ enum Spawn {
 
     static var protectsEngine: Bool {
         guard let command = CommandLine.arguments.dropFirst().first else { return false }
-        return ["run", "__worker", "__nightly", "__retry"].contains(command)
+        return ["run", "__worker", "__nightly", "__agent", "__retry"].contains(command)
     }
 
     /// Terminate rclone when an executing backup disappears, including after SIGKILL.

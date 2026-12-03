@@ -1,32 +1,48 @@
 import Foundation
+import ServiceManagement
 
-/// Nightly runs use one launchd agent per backup, so they work with the app closed.
+/// Nightly runs go through one background agent bundled in the app
+/// (`Contents/Library/LaunchAgents`), registered with `SMAppService` so it shows in
+/// System Settings → Login Items and works with the app closed. launchd starts it every
+/// two minutes; each time it starts any backup whose nightly time has come (or that a
+/// sleeping Mac missed) and then exits.
 public enum Scheduler {
     public static let bundleID = Brand.bundleID
+    public static let agentLabel = "\(Brand.bundleID).agent"
+    static let agentPlist = "\(agentLabel).plist"
+    /// How often launchd starts the agent, in seconds.
+    static let agentInterval = 120
 
-    static func label(_ id: UUID) -> String { "\(bundleID).nightly.\(id.uuidString.lowercased())" }
+    static var agent: SMAppService { SMAppService.agent(plistName: agentPlist) }
 
-    static func plistURL(_ id: UUID) -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/LaunchAgents/\(label(id)).plist")
+    /// Registration needs the installed app bundle. Test and development builds skip it.
+    static var managesAgent: Bool { Paths.isInstalledApp }
+
+    public enum AgentState: Equatable, Sendable { case on, needsApproval, off }
+
+    public static var agentState: AgentState {
+        guard managesAgent else { return .on }
+        switch agent.status {
+        case .enabled: return .on
+        case .requiresApproval: return .needsApproval
+        default: return .off
+        }
     }
 
-    static var domain: String { "gui/\(getuid())" }
+    public static func isInstalled(_ id: UUID) -> Bool { agentState == .on }
 
-    public static func isInstalled(_ id: UUID) -> Bool {
-        FileManager.default.fileExists(atPath: plistURL(id).path)
-    }
-
-    @discardableResult
-    static func launchctl(_ args: [String]) -> Int32 {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        p.arguments = args
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return -1 }
-        p.waitUntilExit()
-        return p.terminationStatus
+    /// The agent's job: start each scheduled backup that is due. Backups run one at a time.
+    public static func runDueBackups() throws -> Bool {
+        var ok = true
+        for profile in try ProfileStore.all() where profile.schedule.enabled {
+            do {
+                if !(try RunStore.nightly(profile.id)) { ok = false }
+            } catch {
+                WorkerLife.log("Nightly backup \(profile.name) didn't start: \(error.localizedDescription)")
+                ok = false
+            }
+        }
+        return ok
     }
 
     static func apply(_ profile: Profile) throws {
@@ -39,65 +55,30 @@ public enum Scheduler {
         guard Paths.isInstalledApp || allowAnyPath else {
             throw fail("Move ShootCal Backup to your Applications folder before turning on nightly backups.")
         }
-        let url = plistURL(profile.id)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let plist: [String: Any] = [
-            "Label": label(profile.id),
-            "ProgramArguments": [Paths.executable.path, "__nightly", profile.id.uuidString],
-            "StartCalendarInterval": ["Hour": profile.schedule.hour, "Minute": profile.schedule.minute],
-            // Check again every 5 minutes: catches a night the Mac slept through, and Google-limit retries.
-            "StartInterval": 300,
-            "LimitLoadToSessionType": "Aqua",
-            "AssociatedBundleIdentifiers": [bundleID],
-        ]
-        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-        let service = "\(domain)/\(label(profile.id))"
-        let cursor = try RunStore.cursorURL(profile.id)
-        let previous = try? Data(contentsOf: url)
-        let previousCursor = try? Data(contentsOf: cursor)
-        let wasLoaded = previous != nil && launchctl(["print", service]) == 0
-        if previous == data && wasLoaded { return }
+        try registerAgent()
+        // A new or changed schedule starts at its next occurrence.
+        try JSON.write(RunStore.lastDueDate(profile.schedule, now: Date()), to: RunStore.cursorURL(profile.id))
+    }
 
-        if wasLoaded {
-            guard launchctl(["bootout", service]) == 0 else {
-                throw fail("macOS couldn't unload the current nightly backup. Try changing it again.")
+    static func registerAgent() throws {
+        guard managesAgent else { return }
+        if agent.status != .enabled {
+            do { try agent.register() } catch {
+                if agent.status != .requiresApproval { throw fail("macOS didn't allow nightly backups: \(error.localizedDescription)") }
             }
         }
-        do {
-            try data.write(to: url, options: .atomic)
-            if previous != data || previousCursor == nil {
-                // A new schedule starts at its next occurrence.
-                try JSON.write(RunStore.lastDueDate(profile.schedule, now: Date()), to: cursor)
-            }
-            guard launchctl(["bootstrap", domain, url.path]) == 0 else {
-                throw fail("macOS didn't allow the nightly backup. Check System Settings → General → Login Items & Extensions, and allow ShootCal Backup.")
-            }
-        } catch {
-            if let previous {
-                try? previous.write(to: url, options: .atomic)
-                if wasLoaded { launchctl(["bootstrap", domain, url.path]) }
-            } else {
-                JSON.remove(url)
-            }
-            if let previousCursor {
-                try? previousCursor.write(to: cursor, options: .atomic)
-            } else {
-                JSON.remove(cursor)
-            }
-            throw error
+        if agent.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+            throw fail("Allow ShootCal Backup in System Settings → General → Login Items & Extensions, then turn on the nightly backup again.")
         }
     }
 
     static func remove(_ id: UUID) throws {
-        let url = plistURL(id)
-        if FileManager.default.fileExists(atPath: url.path) {
-            let service = "\(domain)/\(label(id))"
-            if launchctl(["print", service]) == 0, launchctl(["bootout", service]) != 0 {
-                throw fail("macOS couldn't unload the nightly backup. Try disabling it again.")
-            }
-            try FileManager.default.removeItem(at: url)
-        }
         JSON.remove(try RunStore.cursorURL(id))
+        // Keep the agent while any other backup is scheduled, or a quota retry may still need it.
+        let others = ((try? ProfileStore.all()) ?? []).filter { $0.id != id && $0.schedule.enabled }
+        guard managesAgent, others.isEmpty, agent.status == .enabled else { return }
+        try? agent.unregister()
     }
 
     // MARK: Command-line tool

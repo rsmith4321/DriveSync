@@ -50,6 +50,25 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# The background agent for nightly backups, registered by the app through SMAppService.
+mkdir -p "$app/Contents/Library/LaunchAgents"
+cat > "$app/Contents/Library/LaunchAgents/com.shootcal.backup.agent.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.shootcal.backup.agent</string>
+  <key>BundleProgram</key><string>Contents/MacOS/ShootCal Backup</string>
+  <key>ProgramArguments</key><array><string>ShootCal Backup</string><string>__agent</string></array>
+  <key>StartInterval</key><integer>120</integer>
+  <key>RunAtLoad</key><true/>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+  <key>AssociatedBundleIdentifiers</key><array><string>com.shootcal.backup</string></array>
+</dict>
+</plist>
+PLIST
+plutil -lint "$app/Contents/Library/LaunchAgents/com.shootcal.backup.agent.plist" >/dev/null
+
 # AppleDouble (._) files break signatures and update archives.
 find "$app" -name '._*' -delete
 xattr -cr "$app"

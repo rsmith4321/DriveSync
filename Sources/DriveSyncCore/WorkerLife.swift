@@ -24,7 +24,7 @@ enum WorkerLife {
     /// `run` in a terminal still stops on hang-up, and records it.
     static func begin() {
         signal(SIGPIPE, SIG_IGN)
-        let detached = ["__worker", "__nightly", "__retry"].contains(command)
+        let detached = ["__worker", "__nightly", "__agent", "__retry"].contains(command)
         var stopping: [Int32] = [SIGTERM, SIGINT]
         if detached { signal(SIGHUP, SIG_IGN) } else { stopping.append(SIGHUP) }
         for number in stopping {

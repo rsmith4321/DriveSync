@@ -5,7 +5,7 @@ import Foundation
 public enum CLI {
     static let commands: Set<String> = [
         "run", "status", "report", "compare", "list", "add", "mode", "pause", "resume", "stop", "import-remote", "help",
-        "--help", "-h", "__worker", "__nightly", "__retry", "__engine-watch",
+        "--help", "-h", "__worker", "__nightly", "__agent", "__retry", "__engine-watch",
     ]
 
     public static func handles(_ args: [String]) -> Bool {
@@ -45,7 +45,7 @@ public enum CLI {
             return args[i + 1]
         }
         let json = args.contains("--json")
-        let runsBackups = ["run", "__worker", "__nightly", "__retry"].contains(command)
+        let runsBackups = ["run", "__worker", "__nightly", "__agent", "__retry"].contains(command)
         if runsBackups { WorkerLife.begin() }
         do {
             switch command {
@@ -58,6 +58,8 @@ public enum CLI {
             case "__nightly":
                 guard let id = args.first.flatMap(UUID.init) else { return 2 }
                 return try RunStore.nightly(id) ? 0 : 1
+            case "__agent":
+                return try Scheduler.runDueBackups() ? 0 : 1
             case "__retry":
                 guard let id = args.first.flatMap(UUID.init) else { return 2 }
                 return try RunStore.retryLoop(id) ? 0 : 1

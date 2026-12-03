@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import DriveSyncCore
 import SwiftUI
 
@@ -27,8 +28,19 @@ struct ScheduleEditor: View {
                     Toggle("Back up every night", isOn: $schedule.enabled)
                     DatePicker("Start at", selection: $time, displayedComponents: .hourAndMinute)
                         .disabled(!schedule.enabled)
+                    if schedule.enabled, Scheduler.agentState == .needsApproval {
+                        Label {
+                            HStack {
+                                Text("Allow ShootCal Backup in Login Items so nightly backups can run.")
+                                Spacer()
+                                Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                            }
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle").iconTint(.warning)
+                        }
+                    }
                 } footer: {
-                    Text("Runs with the app closed. If the Mac is asleep at that time, the backup starts when it wakes. Each folder pair runs in its own mode (Update or Mirror).")
+                    Text("Runs with the app closed, through ShootCal Backup's background item in System Settings → General → Login Items. If the Mac is asleep at that time, the backup starts when it wakes. Each folder pair runs in its own mode (Update or Mirror).")
                         .foregroundStyle(.secondary)
                 }
 
