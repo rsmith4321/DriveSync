@@ -23,7 +23,7 @@ struct TransferActivity: Codable, Hashable, Sendable {
     private(set) var recent: [RecentUpload] = []
     private(set) var folderCounts: [String: Int64] = [:]
     private(set) var folderCountsArePartial = false
-    static let recentLimit = 5
+    static let recentLimit = 10
     static let folderLimit = 64
 
     mutating func record(_ event: RecentUpload) {

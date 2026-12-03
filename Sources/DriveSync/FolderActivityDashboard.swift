@@ -19,7 +19,7 @@ struct FolderActivityDashboard: View {
             .sorted { $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending } ?? []
         VStack(alignment: .leading, spacing: 14) {
             if !active.isEmpty {
-                uploads(active)
+                uploads(active, finished: recentUploads(live))
                 Divider()
             }
             DisclosureGroup(isExpanded: $showFolders) {
@@ -84,20 +84,25 @@ struct FolderActivityDashboard: View {
         }
     }
 
-    /// Every file being sent right now; several go up at once.
-    private func uploads(_ active: [(pair: PairReport, file: CurrentFile)]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    static let uploadRows = 10
+
+    /// Always ten rows: every file being sent right now, then the files that just finished, ticked.
+    /// A fixed height keeps the page from jumping as files start and finish.
+    private func uploads(_ active: [(pair: PairReport, file: CurrentFile)], finished: [RecentUpload]) -> some View {
+        let done = Array(finished.prefix(max(0, Self.uploadRows - active.count)))
+        return VStack(alignment: .leading, spacing: 6) {
             Text(active.count == 1 ? "Sending 1 file" : "Sending \(active.count) files at once")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
-            // One row per upload slot, so the list keeps its height as files come and go.
-            ForEach(0..<max(profile.transfers, active.count), id: \.self) { slot in
+            ForEach(0..<max(Self.uploadRows, active.count), id: \.self) { slot in
                 if slot < active.count {
                     HStack(spacing: 8) {
                         uploadIcon("arrow.up.circle.fill", tone: .mac, label: "Uploading")
                         uploadRow(active[slot])
                     }
+                } else if slot - active.count < done.count {
+                    finishedRow(done[slot - active.count])
                 } else {
                     HStack(spacing: 8) {
                         uploadIcon("arrow.up.circle", tone: .mac, label: "")
@@ -109,6 +114,25 @@ struct FolderActivityDashboard: View {
             }
         }
         .font(.callout)
+    }
+
+    private func finishedRow(_ upload: RecentUpload) -> some View {
+        HStack(spacing: 8) {
+            uploadIcon("checkmark.circle.fill", tone: .drive, label: "Uploaded")
+            transferName(upload.relativePath, pair: profile.pairs.first { $0.id == upload.pairID }?.displayName)
+            Spacer()
+            Group {
+                if let size = upload.size { Text("Sent · \(byteLabel(size))") } else { Text("Sent") }
+            }
+            .monospacedDigit()
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    /// Files this backup finished most recently, newest first.
+    private func recentUploads(_ live: RunReport?) -> [RecentUpload] {
+        var seen = Set<UUID>()
+        return (live?.recentUploads ?? []).filter { seen.insert($0.id).inserted }
     }
 
     private func uploadIcon(_ symbol: String, tone: IconTone, label: String) -> some View {
