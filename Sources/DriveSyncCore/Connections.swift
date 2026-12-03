@@ -275,8 +275,12 @@ public enum Connections {
         let scope = fullAccess ? "drive" : "drive.file"
         // Secrets go through the environment, never the command line, so `ps` can't see them.
         let env = ["RCLONE_DRIVE_CLIENT_ID": id, "RCLONE_DRIVE_CLIENT_SECRET": secret, "RCLONE_DRIVE_SCOPE": scope]
-        let result = try Rclone.capture(["--config", Rclone.emptyConfig, "authorize", "drive"],
-                                        environment: env, timeout: 600)
+        var arguments = ["--config", Rclone.emptyConfig, "authorize", "drive"]
+        // Our own page for the browser tab when sign-in finishes, instead of rclone's.
+        if let page = Bundle.main.url(forResource: "sign-in-page", withExtension: "html") {
+            arguments += ["--template", page.path]
+        }
+        let result = try Rclone.capture(arguments, environment: env, timeout: 600)
         try Task.checkCancellation()
         guard result.status == 0 else {
             throw fail("Google sign-in didn't finish. Check that the client is a Desktop app with the Google Drive API turned on, then try again.")

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{ if .OK }}Google Drive connected · ShootCal Backup{{ else }}Sign-in didn't finish · ShootCal Backup{{ end }}</title>
+<style>
+  :root { --bg: #f5f5f7; --card: #fff; --text: #1d1d1f; --muted: #6e6e73; --ok: #1f9d55; --bad: #d93025; --line: #d2d2d7; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1c1e; --card: #2c2c2e; --text: #f5f5f7; --muted: #a1a1a6; --ok: #32d74b; --bad: #ff6961; --line: #48484a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+         background: var(--bg); color: var(--text);
+         font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+  main { width: min(440px, 100%); background: var(--card); border-radius: 18px; padding: 40px 36px;
+         text-align: center; box-shadow: 0 1px 3px rgb(0 0 0 / .08), 0 12px 32px rgb(0 0 0 / .08); }
+  svg { width: 64px; height: 64px; margin-bottom: 16px; }
+  h1 { font-size: 24px; margin: 0 0 8px; letter-spacing: -.01em; }
+  p { margin: 0; color: var(--muted); }
+  .details { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; text-align: left; }
+  .details p + p { margin-top: 4px; }
+  a { color: inherit; }
+  .brand { margin-top: 28px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+{{ if .OK }}
+  <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="var(--ok)"/><path d="M19 33l9 9 17-19" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h1>Google Drive is connected</h1>
+  <p>You can close this tab and go back to ShootCal Backup.</p>
+{{ else }}
+  <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="var(--bad)"/><path d="M23 23l18 18M41 23L23 41" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>
+  <h1>Sign-in didn't finish</h1>
+  <p>Close this tab, go back to ShootCal Backup and try connecting again.</p>
+  <div class="details">
+    {{ if .Name }}<p>Google said: {{ .Name }}</p>{{ end }}
+    {{ if .Description }}<p>{{ .Description }}</p>{{ end }}
+    {{ if .HelpURL }}<p><a href="{{ .HelpURL }}">Google's help for this error</a></p>{{ end }}
+  </div>
+{{ end }}
+  <p class="brand">ShootCal Backup · from the makers of ShootCal</p>
+</main>
+</body>
+</html>

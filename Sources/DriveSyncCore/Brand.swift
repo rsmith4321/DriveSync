@@ -6,9 +6,4 @@ public enum Brand {
     public static let supportFolder = "ShootCal Backup"
     /// Name of the optional command-line tool.
     public static let command = "shootcal-backup"
-
-    /// The app's earlier name, for importing an existing setup.
-    public static let legacyName = "DriveSync"
-    public static let legacyBundleID = "com.ryansmithphotography.drivesync"
-    public static let legacySupportFolder = "DriveSync"
 }

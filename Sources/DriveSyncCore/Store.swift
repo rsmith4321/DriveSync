@@ -12,12 +12,6 @@ public enum Paths {
             .appendingPathComponent("Library/Application Support/\(Brand.supportFolder)", isDirectory: true)
     }
 
-    /// Where the app kept its files under its earlier name.
-    public static var legacyHome: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/\(Brand.legacySupportFolder)", isDirectory: true)
-    }
-
     public static func directory(_ name: String) throws -> URL {
         let url = home.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,

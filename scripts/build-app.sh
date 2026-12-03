@@ -28,6 +28,8 @@ for executable in "$app"/Contents/MacOS/*; do
 done
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp LICENSE THIRD-PARTY.txt "$app/Contents/Resources/"
+# The page the browser shows when Google sign-in finishes.
+cp Resources/sign-in-page.html "$app/Contents/Resources/"
 # Quick setup's Google OAuth client (ShootCal's project). Kept out of the public repository.
 if [[ -f Resources/quick-setup-client.json ]]; then
   cp Resources/quick-setup-client.json "$app/Contents/Resources/"

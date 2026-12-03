@@ -17,11 +17,12 @@ struct ConnectionsView: View {
                 ContentUnavailableView {
                     Label("Connect Google Drive", systemImage: "link.icloud")
                 } description: {
-                    Text("Set up your own Google sign-in or import a Google Drive remote from rclone.")
+                    Text("Sign in to the Google account your backups go to. You can also import a Google Drive remote from rclone.")
                 } actions: {
-                    Button("Google Drive Setup…") { showingGuide = true }
-                        .buttonStyle(.borderedProminent)
                     Button("Connect Google Drive…") { connecting = true }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                    Button("Google Drive Setup Guide…") { showingGuide = true }
                     Button("Import from rclone…") { importing = true }
                 }
             } else {

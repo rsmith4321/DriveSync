@@ -107,22 +107,6 @@ final class AppModel {
         history = RunStore.history()
     }
 
-    /// Copies an existing setup from DriveSync, the app's earlier name.
-    func importFromDriveSync() {
-        do {
-            let summary = try LegacyImport.run()
-            reload()
-            var message = "Imported \(summary.backups) \(summary.backups == 1 ? "backup" : "backups") and \(summary.connections) Google Drive \(summary.connections == 1 ? "connection" : "connections") from DriveSync."
-            if summary.schedulesLeftOff > 0 {
-                message += " Nightly backups are off here so the two apps don't run at the same time. Turn them off in DriveSync, then turn them on here."
-            }
-            alert = message
-            if let first = profiles.first { openProfile(first.id) }
-        } catch {
-            alert = error.localizedDescription
-        }
-    }
-
     func refreshStatus() {
         let next = RunStore.status()
         if next != status {

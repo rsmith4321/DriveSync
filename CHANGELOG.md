@@ -2,10 +2,12 @@
 
 ## Unreleased (ShootCal Backup)
 
-- DriveSync is now ShootCal Backup, from the makers of ShootCal. Import from DriveSync brings over backups, Google Drive connections, history and sizes; DriveSync's copy is left as it is.
+- DriveSync is now ShootCal Backup, from the makers of ShootCal.
+- With no Google account connected yet, the main window leads with Connect Google Drive, and a backup's page shows a Connect Google Drive bar until one is connected.
 - Connect Google Drive offers your own Google API client (recommended) or Quick setup with ShootCal, a one-click sign-in that sees only the files this app uploads.
 - Nightly backups run from one background agent you approve in Login Items.
 - New Backup is the first item under Backups in the sidebar.
+- When Google sign-in finishes, the browser shows a ShootCal Backup page instead of rclone's plain one.
 
 ## 0.3.8
 
