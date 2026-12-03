@@ -25,11 +25,18 @@ struct FolderTreeView: View {
     @State private var nodes: [FolderNode] = []
     @State private var sortOrder = [KeyPathComparator(\FolderNode.name, comparator: .localizedStandard)]
     /// Unsaved selections: pair → excluded folder paths (whole folder minus these).
-    @State private var draft: [UUID: Set<String>] = [:]
-    @State private var pending: [UUID: PendingFolders] = [:]
+    @State private var state = TreeState()
     @State private var selection = Set<String>()
 
     private var inventory: FolderSizeInventory? { model.folderSizeInventory(for: profile.id) }
+    private var draft: [UUID: Set<String>] {
+        get { state.draft }
+        nonmutating set { state.draft = newValue }
+    }
+    private var pending: [UUID: PendingFolders] {
+        get { state.pending }
+        nonmutating set { state.pending = newValue }
+    }
 
     private struct BuildKey: Equatable {
         var pairs: [UUID]
@@ -44,23 +51,23 @@ struct FolderTreeView: View {
             if hasChanges { saveBar }
             Table(nodes, children: \.children, selection: $selection, sortOrder: $sortOrder) {
                 TableColumn("Folder", value: \.name, comparator: .localizedStandard) { node in
-                    nameCell(node)
+                    LiveCell { nameCell(node) }
                 }
                 .width(min: 180, ideal: 300)
                 TableColumn("On Mac", value: \.macBytes) { node in
-                    macCell(node)
+                    LiveCell { macCell(node) }
                 }
                 .width(min: 80, ideal: 100, max: 130)
                 TableColumn("") { node in
-                    arrowCell(node)
+                    LiveCell { arrowCell(node) }
                 }
                 .width(28)
                 TableColumn("On Google Drive") { node in
-                    driveCell(node)
+                    LiveCell { driveCell(node) }
                 }
                 .width(min: 90, ideal: 110, max: 140)
                 TableColumn("Difference") { node in
-                    statusCell(node)
+                    LiveCell { statusCell(node) }
                 }
                 .width(min: 120, ideal: 190)
             }
@@ -491,4 +498,20 @@ struct FlowArrow: View {
         if phase < 0 { phase += 1 }
         return 0.2 + 0.8 * max(0, sin(phase * .pi))
     }
+}
+
+/// Selection edits and the backup's "left to upload" counts, kept in an observable object so
+/// each table cell redraws when they change.
+@Observable
+final class TreeState {
+    var draft: [UUID: Set<String>] = [:]
+    var pending: [UUID: PendingFolders] = [:]
+}
+
+/// Evaluates a table cell in its own view, so the cell tracks the live data it reads (uploads in
+/// progress, sizes, counts) and redraws when that changes. Table otherwise redraws a row only
+/// when the row's value changes.
+struct LiveCell<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
 }
