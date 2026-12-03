@@ -163,6 +163,7 @@ final class AppModel {
     func measureLocalSizeIfNeeded(for profile: Profile) { folderSizeStore.measureIfNeeded(profile) }
     func refreshFolderSizes(for profile: Profile, localOnly: Bool = false) { folderSizeStore.refresh(profile, localOnly: localOnly) }
     func cancelFolderSizes(for profileID: UUID) { folderSizeStore.cancel(profileID) }
+    func measureDriveIfNeeded(for profile: Profile) { folderSizeStore.measureDriveIfNeeded(profile, maxAge: 6 * 3600) }
 
     func lastFinishedReport(for profileID: UUID) -> RunReport? {
         (history + [status].compactMap { $0 })

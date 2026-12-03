@@ -51,11 +51,15 @@ struct FolderTreeView: View {
                     macCell(node)
                 }
                 .width(min: 80, ideal: 100, max: 130)
+                TableColumn("") { node in
+                    arrowCell(node)
+                }
+                .width(28)
                 TableColumn("On Google Drive") { node in
                     driveCell(node)
                 }
                 .width(min: 90, ideal: 110, max: 140)
-                TableColumn("Status") { node in
+                TableColumn("Difference") { node in
                     statusCell(node)
                 }
                 .width(min: 120, ideal: 190)
@@ -130,15 +134,55 @@ struct FolderTreeView: View {
 
     private func driveCell(_ node: FolderNode) -> some View {
         let sizes = sizes(node)
+        let bytes = pair(node.pairID).flatMap { driveBytes(node, pair: $0) } ?? sizes?.driveBytes
         return Group {
-            if let bytes = sizes?.driveBytes {
-                Text(Format.bytes(bytes)).help(fileCount(sizes?.driveFiles))
+            if let bytes {
+                Text(Format.bytes(bytes)).help(driveHelp(node, sizes: sizes))
+            } else if inventory?.isRefreshing == true, inventory?.refreshedAt == nil {
+                Text("Measuring…").foregroundStyle(.secondary)
             } else {
                 Text("—").foregroundStyle(.secondary)
-                    .help(inventory?.refreshedAt == nil ? "Choose Refresh Sizes to measure Google Drive." : "Not on Google Drive")
+                    .help(inventory?.refreshedAt == nil ? "Google Drive hasn't been measured yet." : "Not on Google Drive")
             }
         }
         .monospacedDigit()
+    }
+
+    private func driveHelp(_ node: FolderNode, sizes: FolderSizes?) -> String {
+        if let pair = pair(node.pairID), currentLedger(pair) != nil { return "Mac size minus what is still waiting to upload" }
+        return fileCount(sizes?.driveFiles)
+    }
+
+    /// What is on Drive now. During and after a backup, the Mac size minus what is still waiting
+    /// to upload stays current as files arrive; otherwise the last Drive measurement.
+    private func driveBytes(_ node: FolderNode, pair: FolderPair) -> Int64? {
+        let measured = sizes(node)?.driveBytes
+        guard let ledger = currentLedger(pair), check(node, pair: pair) != .off,
+              let included = includedBytes(node, pair: pair) else { return measured }
+        return max(0, included - ledger.left(in: node.path).bytes)
+    }
+
+    /// Bytes still to upload in a folder: from the backup's compare when there is one,
+    /// otherwise the difference between the two measurements.
+    private func bytesToGo(_ node: FolderNode, pair: FolderPair) -> Int64? {
+        if let ledger = currentLedger(pair) { return ledger.left(in: node.path).bytes }
+        guard let mac = includedBytes(node, pair: pair), let drive = sizes(node)?.driveBytes ?? (inventory?.refreshedAt != nil ? 0 : nil)
+        else { return nil }
+        return max(0, mac - drive)
+    }
+
+    @ViewBuilder
+    private func arrowCell(_ node: FolderNode) -> some View {
+        if let pair = pair(node.pairID), check(node, pair: pair) != .off {
+            if uploadingFolders(pair).contains(node.path) {
+                FlowArrow().accessibilityLabel("Uploading")
+            } else {
+                let toGo = bytesToGo(node, pair: pair)
+                Image(systemName: "arrow.right")
+                    .foregroundStyle(toGo.map { $0 > 0 } == true ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     @ViewBuilder
@@ -168,28 +212,40 @@ struct FolderTreeView: View {
         if check(node, pair: pair) == .off {
             return Status(text: "Not included", symbol: "minus.circle", tone: nil)
         }
-        if let ledger = pending[pair.id] {
+        let uploading = uploadingFolders(pair).contains(node.path)
+        if let ledger = currentLedger(pair) {
             let left = ledger.left(in: node.path)
-            let asOf = "Compared \(ledger.comparedAt.formatted(date: .abbreviated, time: .shortened))"
-            if uploadingFolders(pair).contains(node.path) {
-                return Status(text: "Uploading · \(left.files.formatted()) left", symbol: "arrow.up.circle.fill", tone: .mac,
-                              help: "\(left.files.formatted()) files (\(Format.bytes(left.bytes))) left. \(asOf).")
-            }
+            let asOf = "Counted from the backup's compare on \(ledger.comparedAt.formatted(date: .abbreviated, time: .shortened)); goes down as files upload."
             if left.files > 0 {
-                return Status(text: "\(left.files.formatted()) files left · \(Format.bytes(left.bytes))",
-                              symbol: "clock", tone: .change, help: asOf)
+                return Status(text: "\(Format.bytes(left.bytes)) to go · \(left.files.formatted()) \(left.files == 1 ? "file" : "files")",
+                              symbol: uploading ? "arrow.up.circle.fill" : "clock", tone: uploading ? .mac : .change, help: asOf)
             }
             return Status(text: "Backed up", symbol: "checkmark.circle.fill", tone: .drive, help: asOf)
         }
-        // No compare recorded yet: fall back to the measured sizes.
-        guard let sizes = sizes(node), let localFiles = sizes.localFiles, let driveFiles = sizes.driveFiles,
-              check(node, pair: pair) == .on else { return nil }
-        if driveFiles >= localFiles, (sizes.driveBytes ?? 0) >= (sizes.localBytes ?? 0) {
-            return Status(text: "On Drive", symbol: "checkmark.circle.fill", tone: .drive,
-                          help: "Sizes measured on both sides match or Drive has more.")
+        // No compare recorded yet: compare the two measurements.
+        guard let mac = includedBytes(node, pair: pair), inventory?.refreshedAt != nil else { return nil }
+        let sizes = sizes(node)
+        let drive = sizes?.driveBytes ?? 0
+        let macFiles = sizes?.localFiles ?? 0
+        let driveFiles = sizes?.driveFiles ?? 0
+        let help = "From the last size measurements. The next backup's compare gives an exact count."
+        if mac > drive {
+            var text = "\(Format.bytes(mac - drive)) to go"
+            if check(node, pair: pair) == .on, macFiles > driveFiles { text += " · \((macFiles - driveFiles).formatted()) files" }
+            return Status(text: text, symbol: uploading ? "arrow.up.circle.fill" : "clock", tone: uploading ? .mac : .change, help: help)
         }
-        return Status(text: "\((localFiles - driveFiles).formatted()) not on Drive", symbol: "clock", tone: .change,
-                      help: "From the last size measurement. The next backup's compare gives an exact count.")
+        if drive > mac, check(node, pair: pair) == .on, drive - mac > max(mac / 100, 1_000_000) {
+            return Status(text: "Matches · \(Format.bytes(drive - mac)) more on Drive", symbol: "checkmark.circle.fill", tone: .drive,
+                          help: "Drive also has files that aren't on this Mac (Update mode keeps them).")
+        }
+        return Status(text: "Matches", symbol: "checkmark.circle.fill", tone: .drive, help: help)
+    }
+
+    /// The backup's own count of what is left, unless Google Drive was measured after it last changed.
+    private func currentLedger(_ pair: FolderPair) -> PendingFolders? {
+        guard let ledger = pending[pair.id] else { return nil }
+        if let refreshed = inventory?.refreshedAt, refreshed > ledger.updatedAt { return nil }
+        return ledger
     }
 
     private func uploadingFolders(_ pair: FolderPair) -> Set<String> {
@@ -405,5 +461,34 @@ struct FolderTreeView: View {
             }
             try? await Task.sleep(for: .seconds(5))
         }
+    }
+}
+
+/// Chevrons that light up left to right while files are being sent into a folder.
+struct FlowArrow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if reduceMotion {
+            Image(systemName: "arrow.right").foregroundStyle(.tint)
+        } else {
+            TimelineView(.animation(minimumInterval: 1.0 / 20)) { context in
+                let time = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: -4) {
+                    ForEach(0..<3, id: \.self) { index in
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .opacity(Self.opacity(time: time, index: index))
+                    }
+                }
+                .foregroundStyle(.tint)
+            }
+        }
+    }
+
+    static func opacity(time: Double, index: Int) -> Double {
+        var phase = (time * 1.4 - Double(index) * 0.22).truncatingRemainder(dividingBy: 1)
+        if phase < 0 { phase += 1 }
+        return 0.2 + 0.8 * max(0, sin(phase * .pi))
     }
 }

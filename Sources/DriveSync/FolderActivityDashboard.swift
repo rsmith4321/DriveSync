@@ -50,6 +50,10 @@ struct FolderActivityDashboard: View {
         .task(id: profile.pairs) {
             model.measureLocalSizeIfNeeded(for: profile)
         }
+        .task(id: "\(inventory?.localMeasuredAt?.timeIntervalSince1970 ?? 0) \(inventory?.isRefreshing == true)") {
+            // After the Mac side, measure Drive so the two columns line up.
+            model.measureDriveIfNeeded(for: profile)
+        }
     }
 
     private var folderSummary: String {

@@ -164,7 +164,16 @@ final class FolderSizeStore {
         refresh(profile, localOnly: true)
     }
 
-    func refresh(_ profile: Profile, localOnly: Bool = false) {
+    /// Measure Google Drive when it never has been, or the last measurement is older than `maxAge`.
+    /// Listing Drive uses API requests, so this doesn't repeat often.
+    func measureDriveIfNeeded(_ profile: Profile, maxAge: TimeInterval) {
+        guard let inventory = inventories[profile.id], inventory.localMeasuredAt != nil, !inventory.isRefreshing else { return }
+        if let refreshed = inventory.refreshedAt, Date().timeIntervalSince(refreshed) < maxAge { return }
+        if inventory.refreshedAt == nil, inventory.error != nil { return }
+        refresh(profile, driveOnly: true)
+    }
+
+    func refresh(_ profile: Profile, localOnly: Bool = false, driveOnly: Bool = false) {
         let id = profile.id
         guard tasks[id] == nil, !profile.pairs.isEmpty, let scope = scopes[id],
               scope.pairs == Self.measuredPairs(profile.pairs) else { return }
@@ -177,7 +186,7 @@ final class FolderSizeStore {
 
         tasks[id] = Task.detached(priority: .utility) { [weak self] in
             var failures: [String] = []
-            for onDrive in (localOnly ? [false] : [false, true]) {
+            for onDrive in (localOnly ? [false] : driveOnly ? [true] : [false, true]) {
                 var measurements: [UUID: [String: FolderTotals]] = [:]
                 let side = onDrive ? "Google Drive" : "Mac"
                 for pair in profile.pairs {
