@@ -83,8 +83,15 @@ private struct BackupsOverview: View {
                 } description: {
                     Text("Choose folders on this Mac and where to back them up in Google Drive.")
                 } actions: {
-                    Button("New Backup") { model.newProfile() }
-                        .buttonStyle(.borderedProminent)
+                    if LegacyImport.isAvailable {
+                        Button("Import from DriveSync") { model.importFromDriveSync() }
+                            .buttonStyle(.borderedProminent)
+                            .help("Bring over your backups, Google Drive connections and history from DriveSync. DriveSync's copy is left as it is.")
+                        Button("New Backup") { model.newProfile() }
+                    } else {
+                        Button("New Backup") { model.newProfile() }
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
             } else {
                 List {
