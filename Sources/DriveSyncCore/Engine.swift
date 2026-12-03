@@ -197,6 +197,22 @@ public enum Engine {
         return scalars.indices.contains { scalars[$0] == "/" && folders.contains(String(scalars[..<$0])) }
     }
 
+    /// Compare and Mirror write their lists to the temporary folder and remove them when done.
+    /// A process that was killed partway leaves its list behind (about 100 MB for a large
+    /// archive), so clear any that haven't changed for two days.
+    static func sweepTemporaryFiles(now: Date = Date()) {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory
+        guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return }
+        for name in names where name.hasPrefix("drivesync-") {
+            let url = folder.appendingPathComponent(name)
+            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                  values.isRegularFile == true, let modified = values.contentModificationDate,
+                  now.timeIntervalSince(modified) > 2 * 86_400 else { continue }
+            try? fm.removeItem(at: url)
+        }
+    }
+
     // MARK: Compare
 
     public static func compare(_ pair: FolderPair, profile: Profile,
@@ -206,6 +222,7 @@ public enum Engine {
         try PairRules.validate(pair)
         try SourceCheck.verify(pair)
         let env = try environment(pair)
+        sweepTemporaryFiles()
         let combined = FileManager.default.temporaryDirectory.appendingPathComponent("drivesync-\(UUID().uuidString).txt")
         defer { JSON.remove(combined) }
         var sizes: [String: Int64] = [:]
@@ -288,7 +305,8 @@ public enum Engine {
             builder.add(path: path, status: status, size: status == .same ? nil : sizes[path])
         }
         while true {
-            let chunk = handle.readData(ofLength: 1 << 20)
+            // Each chunk is an autoreleased buffer. Free it before reading the next one.
+            let chunk = autoreleasepool { handle.readData(ofLength: 1 << 20) }
             if chunk.isEmpty { break }
             pending.append(chunk)
             var start = pending.startIndex

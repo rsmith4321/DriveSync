@@ -69,9 +69,10 @@ enum Rclone {
                        onRecord: ([String: Any]) -> Void,
                        deadline: Date? = nil,
                        allowOverrun: Bool = false,
-                       stillValid: () throws -> Void = {}) throws -> Streamed {
+                       stillValid: () throws -> Void = {},
+                       engine engineOverride: URL? = nil) throws -> Streamed {
         let process = Process()
-        let engine = try Paths.rclone()
+        let engine = try engineOverride ?? Paths.rclone()
         let gate = Spawn.protectsEngine ? Pipe() : nil
         let launcher: [String]
         if let gate {
@@ -102,12 +103,15 @@ enum Rclone {
                 let n = read(fd, &buffer, buffer.count)
                 if n <= 0 { break }
                 pending.append(buffer, count: n)
-                while let newline = pending.firstIndex(of: 0x0A) {
-                    lines.push(pending.subdata(in: pending.startIndex..<newline))
-                    pending.removeSubrange(pending.startIndex...newline)
+                var start = pending.startIndex
+                while let newline = pending[start...].firstIndex(of: 0x0A) {
+                    let line = pending[start..<newline]
+                    if Self.wanted(line) { lines.push(Data(line)) }
+                    start = pending.index(after: newline)
                 }
+                pending.removeSubrange(pending.startIndex..<start)
             }
-            if !pending.isEmpty { lines.push(pending) }
+            if !pending.isEmpty, Self.wanted(pending) { lines.push(pending) }
             lines.finish()
         }
 
@@ -162,8 +166,12 @@ enum Rclone {
         var lastCheck = Date()
         func drain() {
             for line in lines.popAll() {
-                if let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] {
-                    onRecord(object)
+                // This loop can run for days. Without a pool per record, every parsed log
+                // line stays in memory until the backup ends (about 1 GB for 800,000 files).
+                autoreleasepool {
+                    if let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] {
+                        onRecord(object)
+                    }
                 }
             }
         }
@@ -172,13 +180,13 @@ enum Rclone {
             if Date().timeIntervalSince(lastCheck) >= 1 {
                 lastCheck = Date()
                 do {
-                    try stillValid()
+                    try autoreleasepool { try stillValid() }
                 } catch {
                     stop(process, resumeIfPaused: paused != nil)
                     throw error
                 }
             }
-            switch control() {
+            switch autoreleasepool(invoking: control) {
             case .cancel:
                 stop(process, resumeIfPaused: paused != nil)
                 cancelled = true
@@ -212,6 +220,19 @@ enum Rclone {
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         process.waitUntilExit()
     }
+}
+
+extension Rclone {
+    /// rclone's debug log has several lines for every file it checks. Only two kinds matter:
+    /// Google's pacer retries (rate limits) and Compare's "Destination is newer" note.
+    /// Dropping the rest before parsing keeps a run over a large archive cheap.
+    static func wanted(_ line: Data) -> Bool {
+        guard line.range(of: debugLevel, in: line.startIndex..<min(line.endIndex, line.startIndex + 64)) != nil else { return true }
+        return keptDebug.contains { line.range(of: $0) != nil }
+    }
+
+    private static let debugLevel = Data(#""level":"debug""#.utf8)
+    private static let keptDebug = [Data(#""object":"pacer""#.utf8), Data("Destination is newer than source".utf8)]
 }
 
 private final class LineQueue: @unchecked Sendable {

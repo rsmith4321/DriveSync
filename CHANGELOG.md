@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Fixed a memory leak in the background backup process. It kept every rclone log line it read until the backup ended, which reached about 1 GB on an archive of 800,000 files. Each line is now freed as soon as it's handled, and the per-file debug lines the app never uses are skipped before parsing.
+- The Folders tree no longer recalculates which folders are uploading for every row, twice a second, during a backup, which reduces the app's CPU use while a backup runs.
+- Compare's temporary file list is cleared if a backup was stopped before it could remove it, and deleting a backup also removes its saved folder sizes and upload progress.
+
 ## 0.4.0
 
 - DriveSync is now ShootCal Backup, from the makers of ShootCal.

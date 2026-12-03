@@ -285,6 +285,11 @@ public enum ProfileStore {
         defer { _ = lock }
         try Scheduler.remove(id)
         JSON.remove(try RunStore.retryURL(id))
+        // Its per-pair upload ledgers and folder-size cache would otherwise stay behind for good.
+        if let profile = try? JSON.read(Profile.self, at: url(id)) {
+            for pair in profile.pairs { if let ledger = try? PendingFolders.url(pair.id) { JSON.remove(ledger) } }
+        }
+        JSON.remove(try Paths.directory("folder-sizes").appendingPathComponent(id.uuidString + ".json"))
         JSON.remove(try url(id))
     }
 }

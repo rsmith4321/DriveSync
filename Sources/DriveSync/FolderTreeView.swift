@@ -300,6 +300,11 @@ struct FolderTreeView: View {
     private func uploadingFolders(_ pair: FolderPair) -> Set<String> {
         guard let live = model.liveReport(for: profile.id),
               let report = live.pairs.first(where: { $0.id == pair.id }) else { return [] }
+        // The same conditions as currentUploads, without its per-file path work.
+        let progress = report.progress
+        let active = report.state == .running && progress?.paused == false && progress?.googleDriveLimit?.retrying != true
+        let current = active ? progress?.current ?? [] : []
+        if let cached = state.uploading[pair.id], cached.current == current { return cached.folders }
         var folders = Set<String>()
         for file in report.currentUploads {
             var path = ""
@@ -309,6 +314,7 @@ struct FolderTreeView: View {
                 folders.insert(path)
             }
         }
+        state.uploading[pair.id] = (current, folders)
         return folders
     }
 
@@ -548,6 +554,9 @@ struct FlowArrow: View {
 final class TreeState {
     var draft: [UUID: Set<String>] = [:]
     var pending: [UUID: PendingFolders] = [:]
+    /// Folders with an upload in progress, per pair, for the transfer list they came from.
+    /// Every row asks twice a second during a backup; work it out once per change.
+    var uploading: [UUID: (current: [CurrentFile], folders: Set<String>)] = [:]
 }
 
 /// Evaluates a table cell in its own view, so the cell tracks the live data it reads (uploads in
