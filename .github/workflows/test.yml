@@ -22,5 +22,5 @@ jobs:
           SIGN_IDENTITY: '-'
         run: |
           bash scripts/build-app.sh
-          build/DriveSync.app/Contents/MacOS/DriveSync --help
-          build/DriveSync.app/Contents/MacOS/rclone version
+          "build/ShootCal Backup.app/Contents/MacOS/ShootCal Backup" --help
+          "build/ShootCal Backup.app/Contents/MacOS/rclone" version
