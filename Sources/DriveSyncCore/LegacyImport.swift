@@ -33,6 +33,8 @@ public enum LegacyImport {
 
     /// A DriveSync backup process that is still running (it would keep changing the files).
     public static var legacyIsRunning: Bool {
+        // Tests point at a stand-in DriveSync folder; the Mac's real DriveSync doesn't matter there.
+        if ProcessInfo.processInfo.environment["DRIVESYNC_LEGACY_HOME"]?.isEmpty == false { return false }
         let ps = Process()
         ps.executableURL = URL(fileURLWithPath: "/bin/ps")
         ps.arguments = ["-axo", "command="]

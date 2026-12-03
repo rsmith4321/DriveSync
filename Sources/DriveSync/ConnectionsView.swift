@@ -94,6 +94,7 @@ struct ConnectSheet: View {
     @State private var clientID = ""
     @State private var clientSecret = ""
     @State private var fullAccess = false
+    @State private var quickSetup = false
     @State private var showingGuide = false
     @State private var choosingClient = false
     @State private var signIn: Task<Void, Never>?
@@ -104,16 +105,40 @@ struct ConnectSheet: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Connect Google Drive").font(.title2.weight(.semibold))
-                    Text("Use a Desktop app OAuth client from your Google Cloud project.")
+                    Text(quickSetup ? "Sign in with Google. Nothing to set up."
+                                    : "Use a Desktop app OAuth client from your own Google Cloud project.")
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Setup Guide…") { showingGuide = true }
-                    .disabled(signIn != nil)
+                if !quickSetup {
+                    Button("Setup Guide…") { showingGuide = true }
+                        .disabled(signIn != nil)
+                }
             }
             .padding(20)
             Divider()
             Form {
+                Section {
+                    Picker("How to connect", selection: $quickSetup) {
+                        Text("Your own Google API client (recommended)").tag(false)
+                        Text("Quick setup with ShootCal").tag(true)
+                    }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
+                    Text(quickSetup
+                         ? "Uses ShootCal's Google sign-in. It can see only the files this app uploads, so start a new backup folder, and its Google request quota is shared with other quick-setup users. Google's per-account limits (750 GB a day, and how many new files a second) are the same either way."
+                         : "A few minutes in Google Cloud, once. The connection gets its own request quota that nobody else uses, and it can have full Drive access, so it can back up into folders already on Drive. Google's per-account limits (750 GB a day, and how many new files a second) are the same either way.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    if quickSetup, QuickSetup.client == nil {
+                        Text("Quick setup isn't available in this build.").font(.callout).foregroundStyle(.orange)
+                    }
+                }
+                if quickSetup {
+                    Section {
+                        TextField("Connection name", text: $name)
+                    }
+                } else {
                 Section {
                     Button("Choose Downloaded Client JSON…") { choosingClient = true }
                     TextField("Connection name", text: $name)
@@ -135,6 +160,7 @@ struct ConnectSheet: View {
                          : "Use a new backup folder created in ShootCal Backup. This connection can access files and folders created with this OAuth client. Your existing Drive folders may not appear.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                }
                 }
             }
             .formStyle(.grouped)
@@ -163,11 +189,12 @@ struct ConnectSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Sign In with Google…") { connect() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(signIn != nil || clientID.isEmpty || clientSecret.isEmpty || name.isEmpty)
+                    .disabled(signIn != nil || name.isEmpty
+                              || (quickSetup ? QuickSetup.client == nil : clientID.isEmpty || clientSecret.isEmpty))
             }
             .padding(16)
         }
-        .frame(width: 620, height: 550)
+        .frame(width: 620, height: 640)
         .sheet(isPresented: $showingGuide) { GoogleDriveSetupGuide() }
         .fileImporter(isPresented: $choosingClient, allowedContentTypes: [.json]) { loadClient($0) }
         .onDisappear {
@@ -195,7 +222,16 @@ struct ConnectSheet: View {
         signIn = Task {
             defer { signIn = nil }
             do {
-                try await Connections.connect(name: name, clientID: clientID, clientSecret: clientSecret, fullAccess: fullAccess)
+                if quickSetup {
+                    guard let client = QuickSetup.client else {
+                        self.error = "Quick setup isn't available in this build."
+                        return
+                    }
+                    try await Connections.connect(name: name, clientID: client.clientID, clientSecret: client.clientSecret,
+                                                  fullAccess: false)
+                } else {
+                    try await Connections.connect(name: name, clientID: clientID, clientSecret: clientSecret, fullAccess: fullAccess)
+                }
                 clientSecret = ""
                 model.reload()
                 dismiss()

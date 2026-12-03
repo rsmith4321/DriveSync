@@ -4,6 +4,8 @@ import Testing
 
 extension EngineTests {
     @Test func importCopiesADriveSyncSetupAndLeavesNightlyRunsWithDriveSync() throws {
+        #expect(Paths.legacyHome.lastPathComponent == "DriveSync")
+        #expect(Brand.legacyName == "DriveSync")
         let legacy = root.appendingPathComponent("legacy")
         setenv("DRIVESYNC_LEGACY_HOME", legacy.path, 1)
         defer { unsetenv("DRIVESYNC_LEGACY_HOME") }

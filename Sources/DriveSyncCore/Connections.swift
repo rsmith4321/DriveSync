@@ -24,6 +24,17 @@ public struct DesktopOAuthClient: Sendable {
     }
 }
 
+/// "Quick setup with ShootCal": a Desktop app OAuth client in ShootCal's Google Cloud project,
+/// shipped in the app as `quick-setup-client.json`. It asks only for `drive.file`, so it sees
+/// just the files this app creates. Google treats installed-app client secrets as public; the
+/// file is still kept out of the public source repository.
+public enum QuickSetup {
+    public static var client: DesktopOAuthClient? {
+        guard let url = Bundle.main.url(forResource: "quick-setup-client", withExtension: "json") else { return nil }
+        return try? DesktopOAuthClient.load(from: url)
+    }
+}
+
 public struct Connection: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     public var scope: String

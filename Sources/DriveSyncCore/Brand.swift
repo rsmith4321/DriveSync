@@ -8,7 +8,7 @@ public enum Brand {
     public static let command = "shootcal-backup"
 
     /// The app's earlier name, for importing an existing setup.
-    public static let legacyName = "ShootCal Backup"
+    public static let legacyName = "DriveSync"
     public static let legacyBundleID = "com.ryansmithphotography.drivesync"
-    public static let legacySupportFolder = "ShootCal Backup"
+    public static let legacySupportFolder = "DriveSync"
 }

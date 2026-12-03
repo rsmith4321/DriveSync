@@ -28,6 +28,12 @@ for executable in "$app"/Contents/MacOS/*; do
 done
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp LICENSE THIRD-PARTY.txt "$app/Contents/Resources/"
+# Quick setup's Google OAuth client (ShootCal's project). Kept out of the public repository.
+if [[ -f Resources/quick-setup-client.json ]]; then
+  cp Resources/quick-setup-client.json "$app/Contents/Resources/"
+else
+  echo "Note: Resources/quick-setup-client.json is missing; Quick setup will be unavailable." >&2
+fi
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
